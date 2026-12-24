@@ -53,6 +53,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 public class MainActivity extends Activity {
     private static final String PREFS = "settings";
     private static final String TAG = "XinxiaUi";
@@ -84,6 +87,7 @@ public class MainActivity extends Activity {
     private TextView todoTabOpen;
     private TextView todoTabDone;
     private View btnAddTodo;
+    private View btnAiTodo;
     private TodoAdapter todoAdapter;
     private boolean todoShowDone = false;
     private TextView accessStatus;
@@ -176,6 +180,7 @@ public class MainActivity extends Activity {
         todoTabOpen = findViewById(R.id.todo_tab_open);
         todoTabDone = findViewById(R.id.todo_tab_done);
         btnAddTodo = findViewById(R.id.btn_add_todo);
+        btnAiTodo = findViewById(R.id.btn_ai_todo);
         accessStatus = findViewById(R.id.access_status);
         aiSettingsStatus = findViewById(R.id.ai_settings_status);
         pinRulesStatus = findViewById(R.id.pin_rules_status);
@@ -317,6 +322,13 @@ public class MainActivity extends Activity {
         addPressAnimation(todoTabOpen);
         addPressAnimation(todoTabDone);
         addPressAnimation(btnAddTodo);
+        addPressAnimation(btnAiTodo);
+        btnAiTodo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkMessagesForTodos();
+            }
+        });
         banner.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -823,7 +835,7 @@ public class MainActivity extends Activity {
         styleTodoTab(todoTabDone, todoShowDone);
         todoEmpty.setText(todoShowDone
                 ? "还没有已完成的待办"
-                : "还没有待办\n需要完成的消息会自动出现在这里");
+                : "还没有待办\n需要完成的消息会自动出现，也可以点右上角 AI 检查");
     }
 
     private void styleTodoTab(TextView tab, boolean active) {
@@ -930,6 +942,145 @@ public class MainActivity extends Activity {
                 refreshTodo();
             }
         });
+    }
+
+    private void checkMessagesForTodos() {
+        if (!ensureAiReady() || aiBusy || isUiGone()) {
+            return;
+        }
+        final List<NotificationStore.Item> candidates = new ArrayList<>();
+        Set<Long> existingTodos = new HashSet<>();
+        for (NotificationStore.Item item : store.queryTodo()) {
+            existingTodos.add(item.id);
+        }
+        List<NotificationStore.Item> all = store.query(null, null, null);
+        for (NotificationStore.Item item : all) {
+            if (candidates.size() >= 80) {
+                break;
+            }
+            if (existingTodos.contains(item.id) || store.hasAiTodo(item.id)) {
+                continue;
+            }
+            candidates.add(item);
+        }
+        if (candidates.isEmpty()) {
+            Toast.makeText(this, "没有需要检查的新消息", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showAiLoading("AI 正在检查消息…");
+        String prompt = "你是信匣的待办整理助手，检查下面的通知，找出需要用户之后去办、回复、决定、准备或记住去处理的事项"
+                + "（例如约时间、问去不去、提醒带东西、要回复的问题），普通闲聊、广告、验证码、通知类信息不要生成待办"
+                + "。不要编造；每条通知最多生成一个待办，最多 5 条。"
+                + "只返回 JSON 数组，不要 markdown，不要解释。"
+                + "每条格式：{\"id\": 记录编号, \"title\": \"简短待办标题，不要句号\", \"note\": \"来源和上下文\", \"category\": \"工作/社交/账单/快递/其他\"}。"
+                + "没有需要处理的就返回 []。\n\n记录：\n" + buildAiTodoContext(candidates);
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (isUiGone()) {
+                    return;
+                }
+                dismissAiLoading();
+                if (error != null) {
+                    showResultDialog("AI 待办失败", error);
+                    return;
+                }
+                List<String> titles = new ArrayList<>();
+                int added = applyAiTodos(text, candidates, titles);
+                if (added < 0) {
+                    showResultDialog("AI 待办失败", "AI 返回的内容无法解析");
+                    return;
+                }
+                todoShowDone = false;
+                refreshTodo();
+                if (added == 0) {
+                    showResultDialog("AI 检查结果", "没有发现需要处理的待办");
+                    return;
+                }
+                StringBuilder sb = new StringBuilder("已添加 ").append(added).append(" 条待办\n\n");
+                for (String title : titles) {
+                    sb.append("- ").append(title).append('\n');
+                }
+                showResultDialog("AI 已生成待办", sb.toString());
+            }
+        });
+    }
+
+    private String buildAiTodoContext(List<NotificationStore.Item> items) {
+        SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            NotificationStore.Item it = items.get(i);
+            String label = it.label == null ? it.pkg : it.label;
+            String title = it.title == null ? "" : it.title.replace("\n", " ").replace("|", " ");
+            String text = it.text == null ? "" : it.text.replace("\n", " ").replace("|", " ");
+            if (text.length() > 220) {
+                text = text.substring(0, 220) + "…";
+            }
+            sb.append("[").append(i + 1).append("] ").append(label).append(" | ")
+                    .append(title).append(" | ").append(text).append(" | ")
+                    .append(fmt.format(new Date(it.postTime))).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private int applyAiTodos(String text, List<NotificationStore.Item> candidates, List<String> titles) {
+        String raw = text == null ? "" : text.trim();
+        int start = raw.indexOf('[');
+        int end = raw.lastIndexOf(']');
+        if (start < 0 || end <= start) {
+            return -1;
+        }
+        try {
+            JSONArray arr = new JSONArray(raw.substring(start, end + 1));
+            Set<Long> used = new HashSet<>();
+            for (int i = 0; i < arr.length() && titles.size() < 5; i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) {
+                    continue;
+                }
+                int index = obj.optInt("id", 0);
+                if (index < 1 || index > candidates.size()) {
+                    continue;
+                }
+                NotificationStore.Item source = candidates.get(index - 1);
+                if (used.contains(source.id)) {
+                    continue;
+                }
+                String title = obj.optString("title", "").trim()
+                        .replace("。", "").replace("．", "");
+                if (title.isEmpty()) {
+                    continue;
+                }
+                if (title.length() > 80) {
+                    title = title.substring(0, 80);
+                }
+                String note = obj.optString("note", "").trim();
+                if (note.isEmpty()) {
+                    String label = source.label == null ? source.pkg : source.label;
+                    note = "来自 " + label + "：" + (source.text == null ? "" : source.text);
+                }
+                if (note.length() > 300) {
+                    note = note.substring(0, 300);
+                }
+                String category = obj.optString("category", "").trim();
+                if (!"工作".equals(category) && !"社交".equals(category)
+                        && !"账单".equals(category) && !"快递".equals(category)) {
+                    category = "其他";
+                }
+                if (store.hasAiTodo(source.id)) {
+                    continue;
+                }
+                long id = store.addAiTodo(source.id, title, note, category);
+                if (id != -1) {
+                    used.add(source.id);
+                    titles.add(title);
+                }
+            }
+            return titles.size();
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     private void applyList() {

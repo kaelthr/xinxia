@@ -392,6 +392,35 @@ public class NotificationStore extends SQLiteOpenHelper {
         getWritableDatabase().update("notifications", cv, "todo_done=1", null);
     }
 
+    public boolean hasAiTodo(long sourceId) {
+        Cursor c = getReadableDatabase().query("notifications", new String[]{"_id"},
+                "nkey=?", new String[]{"ai_todo|" + sourceId}, null, null, null, "1");
+        try {
+            return c.moveToFirst();
+        } finally {
+            c.close();
+        }
+    }
+
+    public long addAiTodo(long sourceId, String title, String note, String category) {
+        long now = System.currentTimeMillis();
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", MANUAL_PKG);
+        cv.put("label", "AI");
+        cv.put("title", title);
+        cv.put("text", note == null ? "" : note);
+        cv.put("post_time", now);
+        cv.put("nkey", "ai_todo|" + sourceId);
+        cv.put("is_read", 1);
+        cv.put("category", category == null ? "" : category);
+        cv.put("pinned", 0);
+        cv.put("manual_pinned", 0);
+        cv.put("todo_done", 0);
+        cv.put("action_needed", 1);
+        cv.put("todo_cleared", 0);
+        return getWritableDatabase().insert("notifications", null, cv);
+    }
+
     public long addManualTodo(String title, String text, String category) {
         long now = System.currentTimeMillis();
         ContentValues cv = new ContentValues();
