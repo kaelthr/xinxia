@@ -103,7 +103,7 @@ public class XinxiaListenerService extends NotificationListenerService {
             NotificationLauncher.remember(key, n.contentIntent);
             sendBroadcast(new Intent(ACTION_REFRESH).setPackage(getPackageName()));
             if (savedId > 0 && !pinned && !actionNeeded) {
-                maybeAutoTodo(this, savedId, label, titleText, bodyText);
+                maybeAutoTodo(this, savedId, pkg, label, titleText, bodyText);
             }
         } catch (Exception e) {
             Log.w(TAG, "onNotificationPosted failed", e);
@@ -111,9 +111,12 @@ public class XinxiaListenerService extends NotificationListenerService {
     }
 
     private void maybeAutoTodo(final android.content.Context context, final long sourceId,
-                               final String label, final String title, final String body) {
+                               final String pkg, final String label, final String title, final String body) {
         SharedPreferences prefs = context.getSharedPreferences("settings", MODE_PRIVATE);
+        Set<String> excluded = prefs.getStringSet("ai_todo_auto_excluded",
+                Collections.<String>emptySet());
         if (!prefs.getBoolean("ai_todo_auto", false)
+                || (excluded != null && excluded.contains(pkg))
                 || !AiClient.isConfigured(context) || !AiClient.hasNetwork(context)) {
             return;
         }
@@ -125,8 +128,10 @@ public class XinxiaListenerService extends NotificationListenerService {
         } finally {
             check.close();
         }
+        String options = AiTodoOptions.prompt(context);
         String prompt = "你是信匣的待办整理助手。判断下面这条通知是否真的需要用户之后回复、决定、准备或记住去处理。"
                 + "普通闲聊、广告、验证码、无需行动的信息不要生成待办。不要编造。"
+                + (options.isEmpty() ? "" : "偏好：" + options + "。")
                 + "只返回 JSON，不要解释、不要 markdown："
                 + "需要时返回 {\"todo\":true,\"title\":\"简短待办标题，不要句号\",\"note\":\"来源和上下文\",\"category\":\"工作/社交/账单/快递/其他\"}；"
                 + "不需要就返回 {\"todo\":false}。\n\n"

@@ -14,8 +14,8 @@
 
     <ImageView
         android:id="@+id/todo_check"
-        android:layout_width="26dp"
-        android:layout_height="26dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:src="@drawable/ic_todo_off"
         android:contentDescription="完成状态" />
 

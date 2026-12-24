@@ -10,12 +10,7 @@ public class CleanupRules {
     public static int hours(Context context) {
         int h = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY, 24);
-        for (int option : OPTIONS) {
-            if (option == h) {
-                return h;
-            }
-        }
-        return 24;
+        return h > 0 ? h : 24;
     }
 
     public static void save(Context context, int hours) {
@@ -31,6 +26,12 @@ public class CleanupRules {
         if (h == 168) {
             return "7 天";
         }
-        return "24 小时";
+        if (h == 24) {
+            return "24 小时";
+        }
+        if (h % 24 == 0) {
+            return (h / 24) + " 天";
+        }
+        return h + " 小时";
     }
 }

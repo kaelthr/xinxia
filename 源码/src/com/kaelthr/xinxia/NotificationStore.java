@@ -440,6 +440,21 @@ public class NotificationStore extends SQLiteOpenHelper {
         }
     }
 
+    public void updateTodo(long id, String title, String text, String category) {
+        ContentValues cv = new ContentValues();
+        cv.put("title", title);
+        cv.put("text", text == null ? "" : text);
+        cv.put("category", category == null ? "" : category);
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void clearTodo(long id) {
+        ContentValues cv = new ContentValues();
+        cv.put("todo_cleared", 1);
+        cv.put("todo_done", 0);
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
     public long addAiTodo(long sourceId, String title, String note, String category) {
         long now = System.currentTimeMillis();
         ContentValues cv = new ContentValues();

@@ -291,24 +291,26 @@ public class MainActivity extends Activity {
         addPressAnimation(findViewById(R.id.btn_sel_cancel));
 
         todoAdapter = new TodoAdapter(this);
-        todoList.setAdapter(todoAdapter);
-        todoList.setEmptyView(todoEmpty);
-        todoList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+        todoAdapter.setOnTodoActionListener(new TodoAdapter.OnTodoActionListener() {
             @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                NotificationStore.Item it = (NotificationStore.Item) todoAdapter.getItem(position);
-                if (it != null) {
-                    store.setTodoDone(it.id, !it.todoDone);
-                    refreshTodo();
-                }
+            public void onToggle(NotificationStore.Item item) {
+                store.setTodoDone(item.id, !item.todoDone);
+                refreshTodo();
+            }
+
+            @Override
+            public void onOpen(NotificationStore.Item item) {
+                showTodoDetail(item);
             }
         });
+        todoList.setAdapter(todoAdapter);
+        todoList.setEmptyView(todoEmpty);
         todoList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
             public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
                 NotificationStore.Item it = (NotificationStore.Item) todoAdapter.getItem(position);
                 if (it != null) {
-                    showItem(it);
+                    showTodoDetail(it);
                 }
                 return true;
             }
@@ -417,13 +419,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.row_auto_todo).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                boolean enabled = prefs.getBoolean("ai_todo_auto", false);
-                if (!enabled && !AiClient.isConfigured(MainActivity.this)) {
-                    Toast.makeText(MainActivity.this, "先在 AI 设置里填好接口、模型和密钥", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                prefs.edit().putBoolean("ai_todo_auto", !enabled).apply();
-                updateSettingsUi();
+                showAutoTodoDialog();
             }
         });
         findViewById(R.id.row_cleanup).setOnClickListener(new View.OnClickListener() {
@@ -660,7 +656,10 @@ public class MainActivity extends Activity {
         }
         if (autoTodoStatus != null) {
             boolean enabled = prefs.getBoolean("ai_todo_auto", false);
-            autoTodoStatus.setText(enabled ? "已开启 · 新通知自动判断，会消耗 token"
+            int excludedCount = prefs.getStringSet("ai_todo_auto_excluded",
+                    Collections.<String>emptySet()).size();
+            autoTodoStatus.setText(enabled
+                    ? "已开启" + (excludedCount > 0 ? " · 排除 " + excludedCount + " 个 App" : "") + " · 会消耗 token"
                     : "关闭 · 新通知自动判断会消耗 token");
         }
         if (pinRulesStatus != null) {
@@ -1270,7 +1269,316 @@ public class MainActivity extends Activity {
             });
             list.addView(row);
         }
+        TextView custom = new TextView(this);
+        custom.setText("自定义…");
+        custom.setTextSize(14f);
+        custom.setTextColor(getColor(R.color.text));
+        custom.setBackgroundResource(R.drawable.bg_glass_16);
+        custom.setPadding(dp(14), dp(12), dp(14), dp(12));
+        custom.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                final EditText input = makeInput("输入小时数，1-720", String.valueOf(CleanupRules.hours(MainActivity.this)), false);
+                input.setInputType(InputType.TYPE_CLASS_NUMBER);
+                showGlassDialog("自定义清理时长", input, "取消", "保存", false, new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            int h = Integer.parseInt(input.getText().toString().trim());
+                            if (h < 1 || h > 720) {
+                                Toast.makeText(MainActivity.this, "请输入 1-720 小时", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            CleanupRules.save(MainActivity.this, h);
+                            updateSettingsUi();
+                        } catch (Exception e) {
+                            Toast.makeText(MainActivity.this, "请输入 1-720 小时", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.bottomMargin = dp(8);
+        custom.setLayoutParams(cp);
+        list.addView(custom);
         holder[0] = showGlassDialog("自动清理时长", list, null, "关闭", false, null);
+    }
+
+    private String autoTodoScopeLabel(Set<String> excluded) {
+        return "不检查的 App：" + (excluded.isEmpty() ? "未设置（全部）" : excluded.size() + " 个");
+    }
+
+    private void showAutoTodoDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final CheckBox enable = new CheckBox(this);
+        enable.setText("开启 AI 自动待办");
+        enable.setTextSize(14f);
+        enable.setTextColor(getColor(R.color.text));
+        enable.setButtonTintList(ColorStateList.valueOf(getColor(R.color.accent)));
+        enable.setChecked(prefs.getBoolean("ai_todo_auto", false));
+        box.addView(enable);
+
+        TextView tip = new TextView(this);
+        tip.setText("每条新通知都会调用 AI 判断是否生成待办，会消耗 token；关闭后只有手动 AI 检查");
+        tip.setTextSize(12f);
+        tip.setTextColor(getColor(R.color.muted));
+        tip.setPadding(0, dp(4), 0, dp(10));
+        box.addView(tip);
+
+        final Set<String> excluded = new HashSet<>(
+                prefs.getStringSet("ai_todo_auto_excluded", Collections.<String>emptySet()));
+        final TextView scope = new TextView(this);
+        scope.setText(autoTodoScopeLabel(excluded));
+        scope.setTextSize(13f);
+        scope.setTextColor(getColor(R.color.text));
+        scope.setBackgroundResource(R.drawable.bg_glass_16);
+        scope.setPadding(dp(14), dp(11), dp(14), dp(11));
+        scope.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAutoTodoScopeDialog(excluded, scope);
+            }
+        });
+        box.addView(scope);
+
+        TextView prefLabel = new TextView(this);
+        prefLabel.setText("自动生成偏好（可多选）");
+        prefLabel.setTextSize(12f);
+        prefLabel.setTextColor(getColor(R.color.muted));
+        prefLabel.setPadding(0, dp(12), 0, dp(4));
+        box.addView(prefLabel);
+        final Set<String> selected = AiTodoOptions.selected(this);
+        final List<CheckBox> optionBoxes = new ArrayList<>();
+        for (int i = 0; i < AiTodoOptions.KEYS.length; i++) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(AiTodoOptions.LABELS[i]);
+            cb.setTextSize(13f);
+            cb.setTextColor(getColor(R.color.text));
+            cb.setButtonTintList(ColorStateList.valueOf(getColor(R.color.accent)));
+            cb.setChecked(selected.contains(AiTodoOptions.KEYS[i]));
+            cb.setPadding(0, dp(3), 0, dp(3));
+            optionBoxes.add(cb);
+            box.addView(cb);
+        }
+        showGlassDialog("AI 自动待办", box, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                if (enable.isChecked() && !AiClient.isConfigured(MainActivity.this)) {
+                    Toast.makeText(MainActivity.this, "先在 AI 设置里填好接口、模型和密钥", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Set<String> chosen = new HashSet<>();
+                for (int i = 0; i < optionBoxes.size(); i++) {
+                    if (optionBoxes.get(i).isChecked()) {
+                        chosen.add(AiTodoOptions.KEYS[i]);
+                    }
+                }
+                AiTodoOptions.save(MainActivity.this, chosen);
+                prefs.edit().putBoolean("ai_todo_auto", enable.isChecked())
+                        .putStringSet("ai_todo_auto_excluded", new HashSet<>(excluded))
+                        .apply();
+                updateSettingsUi();
+            }
+        });
+    }
+
+    private void showAutoTodoScopeDialog(final Set<String> excluded, final TextView scope) {
+        final List<NotificationStore.AppEntry> apps = loadLauncherApps();
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "没有找到可选择的 App", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<CheckBox> boxes = new ArrayList<>();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (NotificationStore.AppEntry app : apps) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(app.label);
+            cb.setTextSize(14f);
+            cb.setTextColor(getColor(R.color.text));
+            cb.setButtonTintList(ColorStateList.valueOf(getColor(R.color.accent)));
+            cb.setChecked(excluded.contains(app.pkg));
+            cb.setPadding(0, dp(5), 0, dp(5));
+            boxes.add(cb);
+            list.addView(cb);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(list, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        int h = apps.size() > 8 ? dp(360) : FrameLayout.LayoutParams.WRAP_CONTENT;
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, h));
+        showGlassDialog("不检查的 App", scroll, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                excluded.clear();
+                for (int i = 0; i < apps.size(); i++) {
+                    if (boxes.get(i).isChecked()) {
+                        excluded.add(apps.get(i).pkg);
+                    }
+                }
+                scope.setText(autoTodoScopeLabel(excluded));
+            }
+        });
+    }
+
+    private TextView todoActionButton(String text, int color, final Runnable action) {
+        TextView button = new TextView(this);
+        button.setText(text);
+        button.setTextSize(12f);
+        button.setTextColor(getColor(color));
+        button.setGravity(Gravity.CENTER);
+        button.setBackgroundResource(R.drawable.bg_glass_16);
+        button.setPadding(dp(8), dp(11), dp(8), dp(11));
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (action != null) {
+                    action.run();
+                }
+            }
+        });
+        return button;
+    }
+
+    private void showTodoDetail(final NotificationStore.Item item) {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        String label = TextUtils.isEmpty(item.label) ? item.pkg : item.label;
+
+        TextView title = new TextView(this);
+        title.setText(TextUtils.isEmpty(item.title) ? label : item.title);
+        title.setTextSize(20f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(getColor(R.color.text));
+        box.addView(title);
+
+        TextView note = new TextView(this);
+        note.setText(item.text == null ? "" : item.text);
+        note.setTextSize(14f);
+        note.setTextColor(getColor(R.color.snippet));
+        note.setLineSpacing(dp(3), 1f);
+        note.setPadding(0, dp(10), 0, dp(10));
+        box.addView(note);
+
+        TextView meta = new TextView(this);
+        meta.setText(label + " · " + (TextUtils.isEmpty(item.category) ? "其他" : item.category)
+                + " · " + new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new Date(item.postTime)));
+        meta.setTextSize(12f);
+        meta.setTextColor(getColor(R.color.muted));
+        box.addView(meta);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionLp.topMargin = dp(16);
+        actions.setLayoutParams(actionLp);
+
+        TextView edit = todoActionButton("编辑", R.color.text, new Runnable() {
+            @Override
+            public void run() {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                showEditTodoDialog(item);
+            }
+        });
+        TextView delete = todoActionButton("删除", R.color.danger, new Runnable() {
+            @Override
+            public void run() {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                confirmDeleteTodo(item);
+            }
+        });
+        TextView pinText = todoActionButton(item.pinned ? "取消置顶" : "置顶", R.color.text, new Runnable() {
+            @Override
+            public void run() {
+                store.setPinnedByUser(item.id, !item.pinned);
+                refreshTodo();
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        edit.setLayoutParams(new LinearLayout.LayoutParams(lp));
+        delete.setLayoutParams(new LinearLayout.LayoutParams(lp));
+        pinText.setLayoutParams(new LinearLayout.LayoutParams(lp));
+        actions.addView(edit);
+        actions.addView(delete);
+        actions.addView(pinText);
+        box.addView(actions);
+
+        holder[0] = showGlassDialog("待办", box, null, "关闭", false, null);
+    }
+
+    private void showEditTodoDialog(final NotificationStore.Item item) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final EditText title = makeInput("标题", item.title == null ? "" : item.title, false);
+        box.addView(title);
+
+        final EditText note = new EditText(this);
+        note.setTextSize(14f);
+        note.setTextColor(getColor(R.color.text));
+        note.setHintTextColor(getColor(R.color.placeholder));
+        note.setHint("备注");
+        note.setText(item.text == null ? "" : item.text);
+        note.setBackgroundResource(R.drawable.bg_glass_16);
+        note.setPadding(dp(14), dp(12), dp(14), dp(12));
+        note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        note.setMinLines(2);
+        note.setGravity(Gravity.TOP | Gravity.START);
+        box.addView(note);
+
+        final EditText category = makeInput("分类", item.category == null ? "" : item.category, false);
+        box.addView(category);
+        showGlassDialog("编辑待办", box, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                String t = title.getText().toString().trim();
+                if (t.isEmpty()) {
+                    return;
+                }
+                store.updateTodo(item.id, t, note.getText().toString().trim(),
+                        category.getText().toString().trim());
+                refreshTodo();
+            }
+        });
+    }
+
+    private void confirmDeleteTodo(final NotificationStore.Item item) {
+        TextView message = new TextView(this);
+        message.setText("确定删除这条待办？");
+        message.setTextSize(14f);
+        message.setTextColor(getColor(R.color.snippet));
+        showGlassDialog("删除待办", message, "取消", "删除", true, new Runnable() {
+            @Override
+            public void run() {
+                if (NotificationStore.MANUAL_PKG.equals(item.pkg)) {
+                    store.delete(item.id);
+                } else {
+                    store.clearTodo(item.id);
+                }
+                refreshTodo();
+            }
+        });
     }
 
     private void showConversationDialog(NotificationStore.Item latest) {

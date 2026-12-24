@@ -19,7 +19,13 @@ import java.util.List;
 import java.util.Locale;
 
 public class TodoAdapter extends BaseAdapter {
+    public interface OnTodoActionListener {
+        void onToggle(NotificationStore.Item item);
+        void onOpen(NotificationStore.Item item);
+    }
+
     private final Context context;
+    private OnTodoActionListener actionListener;
     private final List<NotificationStore.Item> items = new ArrayList<>();
     private final LayoutInflater inflater;
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
@@ -28,6 +34,10 @@ public class TodoAdapter extends BaseAdapter {
     public TodoAdapter(Context context) {
         this.context = context;
         this.inflater = LayoutInflater.from(context);
+    }
+
+    public void setOnTodoActionListener(OnTodoActionListener listener) {
+        actionListener = listener;
     }
 
     public void setItems(List<NotificationStore.Item> newItems) {
@@ -54,13 +64,33 @@ public class TodoAdapter extends BaseAdapter {
     @Override
     public View getView(int position, View convertView, ViewGroup parent) {
         View v = convertView != null ? convertView : inflater.inflate(R.layout.item_todo, parent, false);
-        NotificationStore.Item it = items.get(position);
+        final NotificationStore.Item it = items.get(position);
         ImageView check = v.findViewById(R.id.todo_check);
         TextView title = v.findViewById(R.id.todo_title);
         TextView text = v.findViewById(R.id.todo_text);
         TextView meta = v.findViewById(R.id.todo_meta);
 
         check.setImageResource(it.todoDone ? R.drawable.ic_todo_on : R.drawable.ic_todo_off);
+        int hit = Math.round(7 * context.getResources().getDisplayMetrics().density);
+        check.setPadding(hit, hit, hit, hit);
+        check.setClickable(true);
+        check.setFocusable(true);
+        check.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (actionListener != null) {
+                    actionListener.onToggle(it);
+                }
+            }
+        });
+        v.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (actionListener != null) {
+                    actionListener.onOpen(it);
+                }
+            }
+        });
         String label = TextUtils.isEmpty(it.label) ? it.pkg : it.label;
         title.setText(TextUtils.isEmpty(it.title) ? label : it.title);
         title.setTextColor(context.getColor(it.todoDone ? R.color.muted : R.color.text));
