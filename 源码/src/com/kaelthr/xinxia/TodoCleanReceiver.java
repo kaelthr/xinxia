@@ -11,8 +11,9 @@ public class TodoCleanReceiver extends BroadcastReceiver {
         String action = intent == null ? null : intent.getAction();
         NotificationStore store = new NotificationStore(context);
         try {
-            store.cleanupCompletedTodos();
-            store.cleanupOldNotifications();
+            int hours = CleanupRules.hours(context);
+            store.cleanupCompletedTodos(hours);
+            store.cleanupOldNotifications(hours);
         } finally {
             store.close();
         }

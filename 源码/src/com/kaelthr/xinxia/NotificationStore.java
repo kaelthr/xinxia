@@ -27,6 +27,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         public boolean pinned;
         public boolean manualPinned;
         public boolean todoDone;
+        public int groupCount = 1;
     }
 
     public static class AppEntry {
@@ -269,7 +270,11 @@ public class NotificationStore extends SQLiteOpenHelper {
     }
 
     public int cleanupOldNotifications() {
-        long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        return cleanupOldNotifications(24);
+    }
+
+    public int cleanupOldNotifications(int hours) {
+        long cutoff = System.currentTimeMillis() - Math.max(1, hours) * 60L * 60L * 1000L;
         String where = "pkg!=? AND is_read=1 AND read_time>0 AND read_time<?"
                 + " AND pinned=0 AND NOT (action_needed=1 AND todo_cleared=0)";
         return getWritableDatabase().delete("notifications", where,
@@ -310,7 +315,11 @@ public class NotificationStore extends SQLiteOpenHelper {
     }
 
     public void cleanupCompletedTodos() {
-        long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        cleanupCompletedTodos(24);
+    }
+
+    public void cleanupCompletedTodos(int hours) {
+        long cutoff = System.currentTimeMillis() - Math.max(1, hours) * 60L * 60L * 1000L;
         getWritableDatabase().delete("notifications",
                 "todo_done=1 AND todo_done_time>0 AND todo_done_time<?",
                 new String[]{String.valueOf(cutoff)});
@@ -347,6 +356,35 @@ public class NotificationStore extends SQLiteOpenHelper {
                 db.update("notifications", cv, "_id=?", new String[]{String.valueOf(ids.get(i)[0])});
             }
         }
+    }
+
+    public List<Item> queryConversation(String pkg, String title) {
+        List<Item> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("notifications",
+                new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done"},
+                "pkg=? AND pkg!=? AND title=?", new String[]{pkg, MANUAL_PKG, title == null ? "" : title},
+                null, null, "post_time DESC", "100");
+        try {
+            while (c.moveToNext()) {
+                Item it = new Item();
+                it.id = c.getLong(0);
+                it.pkg = c.getString(1);
+                it.label = c.getString(2);
+                it.title = c.getString(3);
+                it.text = c.getString(4);
+                it.postTime = c.getLong(5);
+                it.nkey = c.getString(6);
+                it.read = c.getInt(7) != 0;
+                it.category = c.getString(8);
+                it.pinned = c.getInt(9) != 0;
+                it.manualPinned = c.getInt(10) != 0;
+                it.todoDone = c.getInt(11) != 0;
+                out.add(it);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
     }
 
     public List<Item> queryTodo() {

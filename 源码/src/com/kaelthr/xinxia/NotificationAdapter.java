@@ -3,7 +3,11 @@ package com.kaelthr.xinxia;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.text.Spannable;
+import android.text.SpannableString;
 import android.text.TextUtils;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,6 +34,7 @@ public class NotificationAdapter extends BaseAdapter {
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
     private boolean selectionMode = false;
+    private String searchQuery = "";
     private final Set<Long> selectedIds = new HashSet<>();
 
     public NotificationAdapter(Context context) {
@@ -41,6 +46,33 @@ public class NotificationAdapter extends BaseAdapter {
         items.clear();
         items.addAll(newItems);
         notifyDataSetChanged();
+    }
+
+    public void setSearchQuery(String query) {
+        searchQuery = query == null ? "" : query.trim();
+    }
+
+    private CharSequence highlight(String text) {
+        if (TextUtils.isEmpty(searchQuery) || TextUtils.isEmpty(text)) {
+            return text;
+        }
+        String lower = text.toLowerCase(Locale.getDefault());
+        String query = searchQuery.toLowerCase(Locale.getDefault());
+        SpannableString sp = new SpannableString(text);
+        int start = 0;
+        while (true) {
+            int index = lower.indexOf(query, start);
+            if (index < 0) {
+                break;
+            }
+            int end = index + query.length();
+            sp.setSpan(new BackgroundColorSpan(0x332C7B63), index, end,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new ForegroundColorSpan(context.getColor(R.color.text)), index, end,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            start = end;
+        }
+        return sp;
     }
 
     public void setSelectionMode(boolean mode) {
@@ -109,10 +141,14 @@ public class NotificationAdapter extends BaseAdapter {
         }
 
         String label = TextUtils.isEmpty(it.label) ? it.pkg : it.label;
-        title.setText(TextUtils.isEmpty(it.title) ? label : it.title);
+        String titleText = TextUtils.isEmpty(it.title) ? label : it.title;
+        if (it.groupCount > 1) {
+            titleText = titleText + " · " + it.groupCount + " 条";
+        }
+        title.setText(highlight(titleText));
         title.setTypeface(null, it.read ? Typeface.NORMAL : Typeface.BOLD);
         title.setTextColor(context.getColor(it.read ? R.color.muted : R.color.text));
-        text.setText(it.text);
+        text.setText(highlight(it.text == null ? "" : it.text));
         text.setTextColor(context.getColor(it.read ? R.color.muted : R.color.snippet));
         String category = TextUtils.isEmpty(it.category) ? "" : " · " + it.category;
         meta.setText(label + " · " + formatTime(it.postTime) + category);

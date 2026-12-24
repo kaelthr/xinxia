@@ -10,6 +10,8 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import org.json.JSONObject;
+
 import java.util.Collections;
 import java.util.Set;
 
@@ -90,18 +92,96 @@ public class XinxiaListenerService extends NotificationListenerService {
             if (key == null || key.trim().isEmpty()) {
                 key = pkg + "|" + titleText + "|" + bodyText;
             }
+            long savedId;
             NotificationStore store = new NotificationStore(this);
             try {
-                store.save(pkg, label, titleText, bodyText,
+                savedId = store.save(pkg, label, titleText, bodyText,
                         sbn.getPostTime(), key, category, pinned, actionNeeded);
             } finally {
                 store.close();
             }
             NotificationLauncher.remember(key, n.contentIntent);
             sendBroadcast(new Intent(ACTION_REFRESH).setPackage(getPackageName()));
+            if (savedId > 0 && !pinned && !actionNeeded) {
+                maybeAutoTodo(this, savedId, label, titleText, bodyText);
+            }
         } catch (Exception e) {
             Log.w(TAG, "onNotificationPosted failed", e);
         }
+    }
+
+    private void maybeAutoTodo(final android.content.Context context, final long sourceId,
+                               final String label, final String title, final String body) {
+        SharedPreferences prefs = context.getSharedPreferences("settings", MODE_PRIVATE);
+        if (!prefs.getBoolean("ai_todo_auto", false)
+                || !AiClient.isConfigured(context) || !AiClient.hasNetwork(context)) {
+            return;
+        }
+        NotificationStore check = new NotificationStore(context);
+        try {
+            if (check.hasAiTodo(sourceId)) {
+                return;
+            }
+        } finally {
+            check.close();
+        }
+        String prompt = "你是信匣的待办整理助手。判断下面这条通知是否真的需要用户之后回复、决定、准备或记住去处理。"
+                + "普通闲聊、广告、验证码、无需行动的信息不要生成待办。不要编造。"
+                + "只返回 JSON，不要解释、不要 markdown："
+                + "需要时返回 {\"todo\":true,\"title\":\"简短待办标题，不要句号\",\"note\":\"来源和上下文\",\"category\":\"工作/社交/账单/快递/其他\"}；"
+                + "不需要就返回 {\"todo\":false}。\n\n"
+                + "来源：" + label + "\n标题：" + title + "\n内容：" + body;
+        AiClient.completeAsync(context, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (error != null || text == null) {
+                    return;
+                }
+                try {
+                    String raw = text.trim();
+                    int start = raw.indexOf('{');
+                    int end = raw.lastIndexOf('}');
+                    if (start < 0 || end <= start) {
+                        return;
+                    }
+                    JSONObject obj = new JSONObject(raw.substring(start, end + 1));
+                    if (!obj.optBoolean("todo", false)) {
+                        return;
+                    }
+                    String todoTitle = obj.optString("title", "").trim()
+                            .replace("。", "").replace("．", "");
+                    if (todoTitle.isEmpty()) {
+                        return;
+                    }
+                    if (todoTitle.length() > 80) {
+                        todoTitle = todoTitle.substring(0, 80);
+                    }
+                    String note = obj.optString("note", "").trim();
+                    if (note.isEmpty()) {
+                        note = "来自 " + label + "：" + body;
+                    }
+                    if (note.length() > 300) {
+                        note = note.substring(0, 300);
+                    }
+                    String category = obj.optString("category", "").trim();
+                    if (!"工作".equals(category) && !"社交".equals(category)
+                            && !"账单".equals(category) && !"快递".equals(category)) {
+                        category = "其他";
+                    }
+                    NotificationStore store = new NotificationStore(context);
+                    try {
+                        if (store.hasAiTodo(sourceId)) {
+                            return;
+                        }
+                        store.addAiTodo(sourceId, todoTitle, note, category);
+                    } finally {
+                        store.close();
+                    }
+                    context.sendBroadcast(new Intent(ACTION_REFRESH).setPackage(context.getPackageName()));
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
     private static String toStr(CharSequence cs) {
