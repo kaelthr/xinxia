@@ -118,6 +118,10 @@ public class XinxiaListenerService extends NotificationListenerService {
         if (!prefs.getBoolean("ai_todo_auto", false)
                 || (excluded != null && excluded.contains(pkg))
                 || !AiClient.isConfigured(context) || !AiClient.hasNetwork(context)) {
+            if (prefs.getBoolean("ai_todo_auto", false)) {
+                Log.d(TAG, "auto todo skipped: " + (AiClient.isConfigured(context)
+                        ? "no network" : "ai not configured"));
+            }
             return;
         }
         NotificationStore check = new NotificationStore(context);
@@ -140,6 +144,7 @@ public class XinxiaListenerService extends NotificationListenerService {
             @Override
             public void onResult(String text, String error) {
                 if (error != null || text == null) {
+                    Log.w(TAG, "auto todo ai failed: " + (error == null ? "empty response" : error));
                     return;
                 }
                 try {
@@ -147,6 +152,7 @@ public class XinxiaListenerService extends NotificationListenerService {
                     int start = raw.indexOf('{');
                     int end = raw.lastIndexOf('}');
                     if (start < 0 || end <= start) {
+                        Log.w(TAG, "auto todo invalid response: no json object");
                         return;
                     }
                     JSONObject obj = new JSONObject(raw.substring(start, end + 1));
@@ -183,7 +189,8 @@ public class XinxiaListenerService extends NotificationListenerService {
                         store.close();
                     }
                     context.sendBroadcast(new Intent(ACTION_REFRESH).setPackage(context.getPackageName()));
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "auto todo parse failed", e);
                 }
             }
         });

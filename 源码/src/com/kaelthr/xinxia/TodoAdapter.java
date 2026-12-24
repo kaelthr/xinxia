@@ -69,6 +69,7 @@ public class TodoAdapter extends BaseAdapter {
         TextView title = v.findViewById(R.id.todo_title);
         TextView text = v.findViewById(R.id.todo_text);
         TextView meta = v.findViewById(R.id.todo_meta);
+        TextView pin = v.findViewById(R.id.todo_pin);
 
         check.setImageResource(it.todoDone ? R.drawable.ic_todo_on : R.drawable.ic_todo_off);
         int hit = Math.round(7 * context.getResources().getDisplayMetrics().density);
@@ -104,7 +105,9 @@ public class TodoAdapter extends BaseAdapter {
         text.setText(it.text);
         text.setTextColor(context.getColor(it.todoDone ? R.color.muted : R.color.snippet));
         String category = TextUtils.isEmpty(it.category) ? "" : " · " + it.category;
-        meta.setText(label + " · " + formatTime(it.postTime) + category + (it.todoDone ? " · 已完成" : ""));
+        meta.setText(label + " · " + formatTime(it.postTime) + category
+                + (it.todoDone ? " · 已完成" : ""));
+        pin.setVisibility(it.pinned ? View.VISIBLE : View.GONE);
         return v;
     }
 

@@ -11,7 +11,7 @@ import java.util.List;
 
 public class NotificationStore extends SQLiteOpenHelper {
     private static final String DB_NAME = "xinxia.db";
-    private static final int DB_VERSION = 10;
+    private static final int DB_VERSION = 11;
     public static final String MANUAL_PKG = "__manual__";
 
     public static class Item {
@@ -28,6 +28,42 @@ public class NotificationStore extends SQLiteOpenHelper {
         public boolean manualPinned;
         public boolean todoDone;
         public int groupCount = 1;
+        public boolean child = false;
+        public boolean expanded = false;
+        public String groupKey = "";
+        public boolean groupAllSelected = false;
+        public boolean groupPinned = false;
+        public String groupPreviewText;
+        public String groupPreviewCategory;
+        public long groupPreviewTime = 0;
+        public long deleteTime = 0;
+
+        public Item copy() {
+            Item copy = new Item();
+            copy.id = id;
+            copy.pkg = pkg;
+            copy.label = label;
+            copy.title = title;
+            copy.text = text;
+            copy.postTime = postTime;
+            copy.nkey = nkey;
+            copy.read = read;
+            copy.category = category;
+            copy.pinned = pinned;
+            copy.manualPinned = manualPinned;
+            copy.todoDone = todoDone;
+            copy.groupCount = groupCount;
+            copy.child = child;
+            copy.expanded = expanded;
+            copy.groupKey = groupKey;
+            copy.groupAllSelected = groupAllSelected;
+            copy.groupPinned = groupPinned;
+            copy.groupPreviewText = groupPreviewText;
+            copy.groupPreviewCategory = groupPreviewCategory;
+            copy.groupPreviewTime = groupPreviewTime;
+            copy.deleteTime = deleteTime;
+            return copy;
+        }
     }
 
     public static class AppEntry {
@@ -62,7 +98,9 @@ public class NotificationStore extends SQLiteOpenHelper {
                 "action_needed INTEGER NOT NULL DEFAULT 0," +
                 "todo_cleared INTEGER NOT NULL DEFAULT 0," +
                 "read_time INTEGER NOT NULL DEFAULT 0," +
-                "todo_done_time INTEGER NOT NULL DEFAULT 0)");
+                "todo_done_time INTEGER NOT NULL DEFAULT 0," +
+                "deleted INTEGER NOT NULL DEFAULT 0," +
+                "delete_time INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX idx_notif_time ON notifications(post_time)");
         db.execSQL("CREATE INDEX idx_notif_key ON notifications(nkey)");
         db.execSQL("CREATE INDEX idx_notif_pkg ON notifications(pkg)");
@@ -99,6 +137,10 @@ public class NotificationStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE notifications ADD COLUMN todo_done_time INTEGER NOT NULL DEFAULT 0");
             db.execSQL("UPDATE notifications SET todo_done_time=post_time WHERE todo_done=1");
         }
+        if (oldVersion < 11) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE notifications ADD COLUMN delete_time INTEGER NOT NULL DEFAULT 0");
+        }
     }
 
     private void backfillCategories(SQLiteDatabase db) {
@@ -134,7 +176,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         }
         Cursor c = db.query("notifications",
                 new String[]{"_id", "title", "text", "category", "pinned", "manual_pinned"},
-                "nkey=?", new String[]{key}, null, null, "post_time DESC", "1");
+                "nkey=? AND deleted=0", new String[]{key}, null, null, "post_time DESC", "1");
         try {
             if (c.moveToFirst()) {
                 long id = c.getLong(0);
@@ -188,6 +230,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         List<String> args = new ArrayList<>();
         where.append(" AND pkg!=?");
         args.add(MANUAL_PKG);
+        where.append(" AND deleted=0");
         if (pkg != null && !pkg.isEmpty()) {
             where.append(" AND pkg=?");
             args.add(pkg);
@@ -232,17 +275,17 @@ public class NotificationStore extends SQLiteOpenHelper {
     }
 
     public int unreadCount() {
-        return scalar("SELECT COUNT(*) FROM notifications WHERE is_read=0 AND pkg!=?",
+        return scalar("SELECT COUNT(*) FROM notifications WHERE is_read=0 AND pkg!=? AND deleted=0",
                 new String[]{MANUAL_PKG});
     }
 
     public int totalCount() {
-        return scalar("SELECT COUNT(*) FROM notifications WHERE pkg!=?",
+        return scalar("SELECT COUNT(*) FROM notifications WHERE pkg!=? AND deleted=0",
                 new String[]{MANUAL_PKG});
     }
 
     public int countSince(long t) {
-        return scalar("SELECT COUNT(*) FROM notifications WHERE post_time>? AND pkg!=?",
+        return scalar("SELECT COUNT(*) FROM notifications WHERE post_time>? AND pkg!=? AND deleted=0",
                 new String[]{String.valueOf(t), MANUAL_PKG});
     }
 
@@ -259,7 +302,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         ContentValues cv = new ContentValues();
         cv.put("is_read", 1);
         cv.put("read_time", System.currentTimeMillis());
-        getWritableDatabase().update("notifications", cv, "is_read=0", null);
+        getWritableDatabase().update("notifications", cv, "is_read=0 AND deleted=0", null);
     }
 
     public void markRead(long id) {
@@ -275,7 +318,7 @@ public class NotificationStore extends SQLiteOpenHelper {
 
     public int cleanupOldNotifications(int hours) {
         long cutoff = System.currentTimeMillis() - Math.max(1, hours) * 60L * 60L * 1000L;
-        String where = "pkg!=? AND is_read=1 AND read_time>0 AND read_time<?"
+        String where = "pkg!=? AND deleted=0 AND is_read=1 AND read_time>0 AND read_time<?"
                 + " AND pinned=0 AND NOT (action_needed=1 AND todo_cleared=0)";
         return getWritableDatabase().delete("notifications", where,
                 new String[]{MANUAL_PKG, String.valueOf(cutoff)});
@@ -321,7 +364,7 @@ public class NotificationStore extends SQLiteOpenHelper {
     public void cleanupCompletedTodos(int hours) {
         long cutoff = System.currentTimeMillis() - Math.max(1, hours) * 60L * 60L * 1000L;
         getWritableDatabase().delete("notifications",
-                "todo_done=1 AND todo_done_time>0 AND todo_done_time<?",
+                "todo_done=1 AND todo_done_time>0 AND todo_done_time<? AND pinned=0 AND deleted=0",
                 new String[]{String.valueOf(cutoff)});
     }
 
@@ -333,7 +376,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         List<String> texts = new ArrayList<>();
         List<Integer> flags = new ArrayList<>();
         Cursor c = db.query("notifications", new String[]{"_id", "pkg", "title", "text", "action_needed"},
-                null, null, null, null, null);
+                "deleted=0", null, null, null, null);
         try {
             while (c.moveToNext()) {
                 ids.add(new long[]{c.getLong(0)});
@@ -362,7 +405,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         List<Item> out = new ArrayList<>();
         Cursor c = getReadableDatabase().query("notifications",
                 new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done"},
-                "pkg=? AND pkg!=? AND title=?", new String[]{pkg, MANUAL_PKG, title == null ? "" : title},
+                "pkg=? AND pkg!=? AND title=? AND deleted=0", new String[]{pkg, MANUAL_PKG, title == null ? "" : title},
                 null, null, "post_time DESC", "100");
         try {
             while (c.moveToNext()) {
@@ -391,7 +434,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         List<Item> out = new ArrayList<>();
         Cursor c = getReadableDatabase().query("notifications",
                 new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done"},
-                "(pinned=1 OR action_needed=1) AND todo_cleared=0", null, null, null, "todo_done ASC, post_time DESC");
+                "(pinned=1 OR action_needed=1) AND todo_cleared=0 AND deleted=0", null, null, null, "todo_done ASC, pinned DESC, post_time DESC");
         try {
             while (c.moveToNext()) {
                 Item it = new Item();
@@ -416,11 +459,80 @@ public class NotificationStore extends SQLiteOpenHelper {
     }
 
     public void delete(long id) {
-        getWritableDatabase().delete("notifications", "_id=?", new String[]{String.valueOf(id)});
+        ContentValues cv = new ContentValues();
+        cv.put("deleted", 1);
+        cv.put("delete_time", System.currentTimeMillis());
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
     }
 
     public void clear() {
-        getWritableDatabase().delete("notifications", null, null);
+        ContentValues cv = new ContentValues();
+        cv.put("deleted", 1);
+        cv.put("delete_time", System.currentTimeMillis());
+        getWritableDatabase().update("notifications", cv, "deleted=0", null);
+    }
+
+    public int trashCount() {
+        return scalar("SELECT COUNT(*) FROM notifications WHERE deleted=1", null);
+    }
+
+    public List<Item> queryTrash() {
+        List<Item> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("notifications",
+                new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done", "delete_time"},
+                "deleted=1", null, null, null, "delete_time DESC");
+        try {
+            while (c.moveToNext()) {
+                Item it = new Item();
+                it.id = c.getLong(0);
+                it.pkg = c.getString(1);
+                it.label = c.getString(2);
+                it.title = c.getString(3);
+                it.text = c.getString(4);
+                it.postTime = c.getLong(5);
+                it.nkey = c.getString(6);
+                it.read = c.getInt(7) != 0;
+                it.category = c.getString(8);
+                it.pinned = c.getInt(9) != 0;
+                it.manualPinned = c.getInt(10) != 0;
+                it.todoDone = c.getInt(11) != 0;
+                it.deleteTime = c.getLong(12);
+                out.add(it);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public void restore(long id) {
+        ContentValues cv = new ContentValues();
+        cv.put("deleted", 0);
+        cv.put("delete_time", 0);
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public int restoreAllTrash() {
+        ContentValues cv = new ContentValues();
+        cv.put("deleted", 0);
+        cv.put("delete_time", 0);
+        return getWritableDatabase().update("notifications", cv, "deleted=1", null);
+    }
+
+    public void purgeAllTrash() {
+        getWritableDatabase().delete("notifications", "deleted=1", null);
+    }
+
+    public int purgeExpiredTrash() {
+        return purgeExpiredTrash(7);
+    }
+
+    public int purgeExpiredTrash(int days) {
+        long cutoff = System.currentTimeMillis()
+                - Math.max(1, days) * 24L * 60L * 60L * 1000L;
+        return getWritableDatabase().delete("notifications",
+                "deleted=1 AND delete_time>0 AND delete_time<?",
+                new String[]{String.valueOf(cutoff)});
     }
 
     public void clearCompletedTodos() {
@@ -432,7 +544,7 @@ public class NotificationStore extends SQLiteOpenHelper {
 
     public boolean hasAiTodo(long sourceId) {
         Cursor c = getReadableDatabase().query("notifications", new String[]{"_id"},
-                "nkey=?", new String[]{"ai_todo|" + sourceId}, null, null, null, "1");
+                "nkey=? AND deleted=0", new String[]{"ai_todo|" + sourceId}, null, null, null, "1");
         try {
             return c.moveToFirst();
         } finally {
@@ -496,7 +608,7 @@ public class NotificationStore extends SQLiteOpenHelper {
     public List<AppEntry> apps() {
         List<AppEntry> out = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT pkg, COALESCE(MAX(label), pkg) AS label FROM notifications WHERE pkg!=? GROUP BY pkg ORDER BY label COLLATE NOCASE",
+                "SELECT pkg, COALESCE(MAX(label), pkg) AS label FROM notifications WHERE pkg!=? AND deleted=0 GROUP BY pkg ORDER BY label COLLATE NOCASE",
                 new String[]{MANUAL_PKG});
         try {
             while (c.moveToNext()) {

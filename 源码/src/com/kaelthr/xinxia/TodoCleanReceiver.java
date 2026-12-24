@@ -12,6 +12,7 @@ public class TodoCleanReceiver extends BroadcastReceiver {
         NotificationStore store = new NotificationStore(context);
         try {
             int hours = CleanupRules.hours(context);
+            store.purgeExpiredTrash(TrashRules.days(context));
             store.cleanupCompletedTodos(hours);
             store.cleanupOldNotifications(hours);
         } finally {

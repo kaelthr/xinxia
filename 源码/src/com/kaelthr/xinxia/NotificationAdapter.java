@@ -9,6 +9,7 @@ import android.text.TextUtils;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -36,6 +37,15 @@ public class NotificationAdapter extends BaseAdapter {
     private boolean selectionMode = false;
     private String searchQuery = "";
     private final Set<Long> selectedIds = new HashSet<>();
+    private OnSelectionCircleListener selectionCircleListener;
+
+    public interface OnSelectionCircleListener {
+        void onSelectionCircle(NotificationStore.Item item);
+    }
+
+    public void setOnSelectionCircleListener(OnSelectionCircleListener listener) {
+        selectionCircleListener = listener;
+    }
 
     public NotificationAdapter(Context context) {
         this.context = context;
@@ -109,7 +119,9 @@ public class NotificationAdapter extends BaseAdapter {
     public View getView(int position, View convertView, ViewGroup parent) {
         View v = convertView != null ? convertView : inflater.inflate(R.layout.item_notification, parent, false);
         NotificationStore.Item it = items.get(position);
-        boolean selected = selectionMode && selectedIds.contains(it.id);
+        boolean groupHeader = !it.child && it.groupCount > 1;
+        boolean selected = selectionMode
+                && (groupHeader ? it.groupAllSelected : selectedIds.contains(it.id));
         if (selectionMode) {
             v.setBackgroundResource(selected ? R.drawable.bg_card_unread : R.drawable.bg_card);
         } else {
@@ -122,10 +134,43 @@ public class NotificationAdapter extends BaseAdapter {
         TextView text = v.findViewById(R.id.item_text);
         TextView meta = v.findViewById(R.id.item_meta);
         TextView pin = v.findViewById(R.id.item_pin);
+        ImageView selectAll = v.findViewById(R.id.item_select_all);
 
-        if (selectionMode) {
-            icon.setImageResource(selected ? R.drawable.ic_todo_on : R.drawable.ic_todo_off);
+        if (selectionMode && groupHeader) {
+            selectAll.setVisibility(View.VISIBLE);
+            selectAll.setImageResource(it.groupAllSelected
+                    ? R.drawable.ic_todo_on : R.drawable.ic_todo_off);
+            selectAll.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    if (event.getAction() == MotionEvent.ACTION_UP
+                            && selectionCircleListener != null) {
+                        selectionCircleListener.onSelectionCircle(it);
+                    }
+                    return true;
+                }
+            });
         } else {
+            selectAll.setVisibility(View.GONE);
+            selectAll.setOnTouchListener(null);
+        }
+
+        if (selectionMode && !groupHeader) {
+            icon.setImageResource(selected ? R.drawable.ic_todo_on : R.drawable.ic_todo_off);
+            icon.setClickable(true);
+            icon.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    if (event.getAction() == MotionEvent.ACTION_UP
+                            && selectionCircleListener != null) {
+                        selectionCircleListener.onSelectionCircle(it);
+                    }
+                    return true;
+                }
+            });
+        } else {
+            icon.setOnTouchListener(null);
+            icon.setClickable(false);
             Drawable d = iconCache.get(it.pkg);
             if (d == null) {
                 try {
@@ -142,18 +187,44 @@ public class NotificationAdapter extends BaseAdapter {
 
         String label = TextUtils.isEmpty(it.label) ? it.pkg : it.label;
         String titleText = TextUtils.isEmpty(it.title) ? label : it.title;
-        if (it.groupCount > 1) {
-            titleText = titleText + " · " + it.groupCount + " 条";
+        if (it.child) {
+            titleText = "↳ " + titleText;
+        } else if (it.groupCount > 1) {
+            titleText = titleText + " · " + it.groupCount + " 条" + (it.expanded ? " ▾" : " ▸");
         }
         title.setText(highlight(titleText));
+        text.setVisibility(groupHeader && it.expanded ? View.GONE : View.VISIBLE);
+        v.setTranslationX(0f);
+        float density = context.getResources().getDisplayMetrics().density;
+        int side = Math.round(14 * density);
+        int top = Math.round(13 * density);
+        int indent = it.child ? Math.round(14 * density) : 0;
+        v.setPadding(side + indent, top, side, top);
+        v.setAlpha(it.child ? 0.94f : 1f);
         title.setTypeface(null, it.read ? Typeface.NORMAL : Typeface.BOLD);
         title.setTextColor(context.getColor(it.read ? R.color.muted : R.color.text));
-        text.setText(highlight(it.text == null ? "" : it.text));
+        String displayText = it.text == null ? "" : it.text;
+        String displayCategory = it.category;
+        long displayTime = it.postTime;
+        if (groupHeader && !it.expanded) {
+            if (it.groupPreviewText != null) {
+                displayText = it.groupPreviewText;
+            }
+            if (it.groupPreviewCategory != null) {
+                displayCategory = it.groupPreviewCategory;
+            }
+            if (it.groupPreviewTime > 0) {
+                displayTime = it.groupPreviewTime;
+            }
+        }
+        text.setText(highlight(displayText));
         text.setTextColor(context.getColor(it.read ? R.color.muted : R.color.snippet));
-        String category = TextUtils.isEmpty(it.category) ? "" : " · " + it.category;
-        meta.setText(label + " · " + formatTime(it.postTime) + category);
+        String category = TextUtils.isEmpty(displayCategory) ? "" : " · " + displayCategory;
+        meta.setText(label + " · " + formatTime(displayTime) + category);
         dot.setVisibility(it.read ? View.GONE : View.VISIBLE);
-        pin.setVisibility(it.pinned ? View.VISIBLE : View.GONE);
+        boolean showPin = groupHeader ? it.groupPinned : it.pinned;
+        pin.setVisibility(showPin && !(groupHeader && it.expanded)
+                ? View.VISIBLE : View.GONE);
         return v;
     }
 
