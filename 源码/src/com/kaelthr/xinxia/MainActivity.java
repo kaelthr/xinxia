@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
     private TextView autoTodoStatus;
     private TextView btnUnread;
     private TextView btnPinned;
+    private ImageView btnFilter;
     private boolean onlyUnread = false;
     private boolean onlyPinned = false;
     private TextView pinRulesStatus;
@@ -195,6 +196,7 @@ public class MainActivity extends Activity {
         autoTodoStatus = findViewById(R.id.auto_todo_status);
         btnUnread = findViewById(R.id.btn_unread);
         btnPinned = findViewById(R.id.btn_pinned);
+        btnFilter = findViewById(R.id.btn_filter);
         pinRulesStatus = findViewById(R.id.pin_rules_status);
         themeStatus = findViewById(R.id.theme_status);
         batteryStatus = findViewById(R.id.battery_status);
@@ -385,6 +387,13 @@ public class MainActivity extends Activity {
         addPressAnimation(btnCategory);
         addPressAnimation(btnUnread);
         addPressAnimation(btnPinned);
+        addPressAnimation(btnFilter);
+        btnFilter.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showFilterSheet();
+            }
+        });
         btnUnread.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1208,6 +1217,7 @@ public class MainActivity extends Activity {
             aiSummary.setEnabled(hasData);
             aiSummary.setAlpha(hasData ? 1f : 0.45f);
         }
+        updateFilterUi();
     }
 
     private List<NotificationStore.Item> groupConversations(List<NotificationStore.Item> items) {
@@ -1227,6 +1237,11 @@ public class MainActivity extends Activity {
     }
 
     private void updateFilterUi() {
+        if (btnFilter != null) {
+            boolean active = selectedPkg != null || selectedCategory != null || onlyUnread || onlyPinned;
+            btnFilter.setImageTintList(ColorStateList.valueOf(
+                    getColor(active ? R.color.accent : R.color.muted)));
+        }
         if (btnUnread != null) {
             btnUnread.setBackgroundResource(onlyUnread ? R.drawable.bg_glass_tint : R.drawable.bg_glass_pill);
             btnUnread.setTextColor(getColor(onlyUnread ? R.color.glass_active_text : R.color.chip_ink));
@@ -1237,6 +1252,104 @@ public class MainActivity extends Activity {
             btnPinned.setTextColor(getColor(onlyPinned ? R.color.glass_active_text : R.color.chip_ink));
             btnPinned.setTypeface(null, onlyPinned ? Typeface.BOLD : Typeface.NORMAL);
         }
+    }
+
+    private TextView filterSheetRow(String text) {
+        TextView row = new TextView(this);
+        row.setText(text);
+        row.setTextSize(14f);
+        row.setTextColor(getColor(R.color.text));
+        row.setBackgroundResource(R.drawable.bg_glass_16);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private void showFilterSheet() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        TextView app = filterSheetRow("App：" + (selectedPkg == null ? "全部" : selectedPkg));
+        app.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                showAppSheet();
+            }
+        });
+        box.addView(app);
+
+        TextView category = filterSheetRow("分类：" + (selectedCategory == null ? "全部" : selectedCategory));
+        category.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                showCategorySheet();
+            }
+        });
+        box.addView(category);
+
+        final CheckBox unread = new CheckBox(this);
+        unread.setText("只看未读");
+        unread.setTextSize(14f);
+        unread.setTextColor(getColor(R.color.text));
+        unread.setButtonTintList(ColorStateList.valueOf(getColor(R.color.accent)));
+        unread.setChecked(onlyUnread);
+        unread.setPadding(dp(4), dp(5), dp(4), dp(5));
+        unread.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onlyUnread = unread.isChecked();
+                updateFilterUi();
+                applyList();
+            }
+        });
+        box.addView(unread);
+
+        final CheckBox pinned = new CheckBox(this);
+        pinned.setText("只看置顶");
+        pinned.setTextSize(14f);
+        pinned.setTextColor(getColor(R.color.text));
+        pinned.setButtonTintList(ColorStateList.valueOf(getColor(R.color.accent)));
+        pinned.setChecked(onlyPinned);
+        pinned.setPadding(dp(4), dp(5), dp(4), dp(5));
+        pinned.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onlyPinned = pinned.isChecked();
+                updateFilterUi();
+                applyList();
+            }
+        });
+        box.addView(pinned);
+
+        TextView reset = filterSheetRow("清除全部筛选");
+        reset.setTextColor(getColor(R.color.accent));
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectedPkg = null;
+                selectedCategory = null;
+                onlyUnread = false;
+                onlyPinned = false;
+                updateCategoryButton();
+                updateFilterUi();
+                applyList();
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+            }
+        });
+        box.addView(reset);
+        holder[0] = showGlassDialog("筛选", box, null, "完成", false, null);
     }
 
     private void showCleanupDialog() {

@@ -235,6 +235,19 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/btn_filter"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/bg_glass_16"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="筛选"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_filter" />
         </LinearLayout>
 
         <TextView
@@ -252,7 +265,8 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginTop="11dp">
+            android:layout_marginTop="11dp"
+            android:visibility="gone">
 
             <TextView
                 android:id="@+id/btn_app"
@@ -294,7 +308,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:visibility="gone">
 
             <TextView
                 android:id="@+id/btn_unread"
