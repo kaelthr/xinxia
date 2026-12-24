@@ -1,0 +1,2328 @@
+package com.kaelthr.xinxia;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public class MainActivity extends Activity {
+    private static final String PREFS = "settings";
+    private static final String TAG = "XinxiaUi";
+    private static final int SUMMARY_BATCH = 40;
+    private static final int SEARCH_BATCH = 80;
+
+    private NotificationStore store;
+    private NotificationAdapter adapter;
+    private final Set<Long> selectedIds = new HashSet<>();
+    private boolean selecting = false;
+    private Set<Long> aiResultIds = null;
+    private View selectionBar;
+    private TextView selectionCount;
+    private TextView searchHint;
+    private ListView listView;
+    private EditText search;
+    private TextView btnApp;
+    private TextView newCount;
+    private TextView unreadCount;
+    private TextView totalCount;
+    private TextView banner;
+    private TextView empty;
+    private LinearLayout pageNotifications;
+    private LinearLayout pageTodo;
+    private View pageSettings;
+    private TextView btnCategory;
+    private ListView todoList;
+    private TextView todoEmpty;
+    private TextView todoTabOpen;
+    private TextView todoTabDone;
+    private View btnAddTodo;
+    private TodoAdapter todoAdapter;
+    private boolean todoShowDone = false;
+    private TextView accessStatus;
+    private TextView aiSettingsStatus;
+    private TextView pinRulesStatus;
+    private TextView themeStatus;
+    private TextView batteryStatus;
+    private TextView spamFilterStatus;
+    private String selectedCategory = null;
+    private Dialog aiLoadingDialog;
+    private Dialog detailDialog;
+    private TextView aiLoadingText;
+    private boolean aiBusy = false;
+    private View tabNotify;
+    private View tabSaved;
+    private View tabSettings;
+    private View tabIndicator;
+    private ImageView iconNotify;
+    private ImageView iconSaved;
+    private ImageView iconSettings;
+    private TextView labelNotify;
+    private TextView labelSaved;
+    private TextView labelSettings;
+    private int currentTab = 0;
+    private SharedPreferences prefs;
+    private final List<NotificationStore.AppEntry> appEntries = new ArrayList<>();
+    private String selectedPkg = null;
+    private long lastSeen;
+    private boolean receiverRegistered = false;
+
+    private final BroadcastReceiver refreshReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            refresh();
+        }
+    };
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        ThemePrefs.apply(newBase);
+        super.attachBaseContext(newBase);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        View contentRoot = findViewById(android.R.id.content);
+        contentRoot.setAlpha(0f);
+        contentRoot.setTranslationY(dp(8));
+        contentRoot.animate().alpha(1f).translationY(0f).setDuration(340)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        applySystemBars();
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        View root = findViewById(R.id.root);
+        int statusBarHeight = 0;
+        int sbResId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (sbResId > 0) {
+            statusBarHeight = getResources().getDimensionPixelSize(sbResId);
+        }
+        root.setPadding(root.getPaddingLeft(), root.getPaddingTop() + statusBarHeight,
+                root.getPaddingRight(), root.getPaddingBottom());
+        store = new NotificationStore(this);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!prefs.contains("last_seen")) {
+            prefs.edit().putLong("last_seen", System.currentTimeMillis()).apply();
+        }
+        lastSeen = prefs.getLong("last_seen", 0L);
+        cleanupMissedTodos();
+
+        listView = findViewById(R.id.list);
+        selectionBar = findViewById(R.id.selection_bar);
+        selectionCount = findViewById(R.id.selection_count);
+        searchHint = findViewById(R.id.search_hint);
+        empty = findViewById(R.id.empty);
+        search = findViewById(R.id.search);
+        btnApp = findViewById(R.id.btn_app);
+        btnCategory = findViewById(R.id.btn_category);
+        newCount = findViewById(R.id.new_count);
+        unreadCount = findViewById(R.id.unread_count);
+        totalCount = findViewById(R.id.total_count);
+        banner = findViewById(R.id.banner);
+        pageNotifications = findViewById(R.id.page_notifications);
+        pageTodo = findViewById(R.id.page_todo);
+        pageSettings = findViewById(R.id.page_settings);
+        todoList = findViewById(R.id.todo_list);
+        todoEmpty = findViewById(R.id.todo_empty);
+        todoTabOpen = findViewById(R.id.todo_tab_open);
+        todoTabDone = findViewById(R.id.todo_tab_done);
+        btnAddTodo = findViewById(R.id.btn_add_todo);
+        accessStatus = findViewById(R.id.access_status);
+        aiSettingsStatus = findViewById(R.id.ai_settings_status);
+        pinRulesStatus = findViewById(R.id.pin_rules_status);
+        themeStatus = findViewById(R.id.theme_status);
+        batteryStatus = findViewById(R.id.battery_status);
+        spamFilterStatus = findViewById(R.id.spam_filter_status);
+        tabNotify = findViewById(R.id.tab_notify);
+        tabSaved = findViewById(R.id.tab_saved);
+        tabSettings = findViewById(R.id.tab_settings);
+        tabIndicator = findViewById(R.id.tab_indicator);
+        iconNotify = findViewById(R.id.tab_icon_notify);
+        iconSaved = findViewById(R.id.tab_icon_saved);
+        iconSettings = findViewById(R.id.tab_icon_settings);
+        labelNotify = findViewById(R.id.tab_label_notify);
+        labelSaved = findViewById(R.id.tab_label_saved);
+        labelSettings = findViewById(R.id.tab_label_settings);
+        tabNotify.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectTab(0);
+            }
+        });
+        tabSaved.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectTab(1);
+            }
+        });
+        tabSettings.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectTab(2);
+            }
+        });
+
+        adapter = new NotificationAdapter(this);
+        listView.setAdapter(adapter);
+        listView.setEmptyView(empty);
+        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                NotificationStore.Item it = (NotificationStore.Item) adapter.getItem(position);
+                if (it == null) {
+                    return;
+                }
+                if (selecting) {
+                    toggleSelection(it.id);
+                } else {
+                    showItem(it);
+                }
+            }
+        });
+        listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override
+            public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
+                NotificationStore.Item it = (NotificationStore.Item) adapter.getItem(position);
+                if (it != null) {
+                    if (selecting) {
+                        toggleSelection(it.id);
+                    } else {
+                        enterSelection(it.id);
+                    }
+                }
+                return true;
+            }
+        });
+        findViewById(R.id.btn_sel_pin).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pinSelected();
+            }
+        });
+        findViewById(R.id.btn_sel_unpin).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                unpinSelected();
+            }
+        });
+        findViewById(R.id.btn_sel_delete).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirmDeleteSelected();
+            }
+        });
+        findViewById(R.id.btn_sel_cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                exitSelection();
+            }
+        });
+        addPressAnimation(findViewById(R.id.btn_sel_pin));
+        addPressAnimation(findViewById(R.id.btn_sel_unpin));
+        addPressAnimation(findViewById(R.id.btn_sel_delete));
+        addPressAnimation(findViewById(R.id.btn_sel_cancel));
+
+        todoAdapter = new TodoAdapter(this);
+        todoList.setAdapter(todoAdapter);
+        todoList.setEmptyView(todoEmpty);
+        todoList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                NotificationStore.Item it = (NotificationStore.Item) todoAdapter.getItem(position);
+                if (it != null) {
+                    store.setTodoDone(it.id, !it.todoDone);
+                    refreshTodo();
+                }
+            }
+        });
+        todoList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override
+            public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
+                NotificationStore.Item it = (NotificationStore.Item) todoAdapter.getItem(position);
+                if (it != null) {
+                    showItem(it);
+                }
+                return true;
+            }
+        });
+        todoTabOpen.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                todoShowDone = false;
+                refreshTodo();
+            }
+        });
+        todoTabDone.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                todoShowDone = true;
+                refreshTodo();
+            }
+        });
+        btnAddTodo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAddTodoDialog();
+            }
+        });
+        addPressAnimation(todoTabOpen);
+        addPressAnimation(todoTabDone);
+        addPressAnimation(btnAddTodo);
+        banner.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAccessSettings();
+            }
+        });
+        findViewById(R.id.btn_mark_all).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (store.unreadCount() == 0) {
+                    return;
+                }
+                store.markAllRead();
+                refresh();
+            }
+        });
+        findViewById(R.id.btn_ai_summary).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAiSummary();
+            }
+        });
+        btnApp.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAppSheet();
+            }
+        });
+        btnCategory.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showCategorySheet();
+            }
+        });
+        addPressAnimation(findViewById(R.id.btn_ai_summary));
+        addPressAnimation(findViewById(R.id.btn_mark_all));
+        addPressAnimation(btnApp);
+        addPressAnimation(btnCategory);
+        addPressAnimation(tabNotify);
+        addPressAnimation(tabSaved);
+        addPressAnimation(tabSettings);
+        addPressAnimation(findViewById(R.id.row_access));
+        addPressAnimation(findViewById(R.id.row_theme));
+        addPressAnimation(findViewById(R.id.row_battery));
+        addPressAnimation(findViewById(R.id.row_background));
+        addPressAnimation(findViewById(R.id.row_exclude));
+        addPressAnimation(findViewById(R.id.row_pin_rules));
+        addPressAnimation(findViewById(R.id.row_spam_filter));
+        addPressAnimation(findViewById(R.id.row_ai_settings));
+        addPressAnimation(findViewById(R.id.row_ai_classify));
+        addPressAnimation(findViewById(R.id.row_clear));
+        findViewById(R.id.row_access).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAccessSettings();
+            }
+        });
+        findViewById(R.id.row_exclude).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showExcludeDialog();
+            }
+        });
+        findViewById(R.id.row_pin_rules).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPinRulesDialog();
+            }
+        });
+        findViewById(R.id.row_spam_filter).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSpamFilterDialog();
+            }
+        });
+        findViewById(R.id.row_theme).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showThemeDialog();
+            }
+        });
+        findViewById(R.id.row_battery).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openBatterySettings();
+            }
+        });
+        findViewById(R.id.row_background).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openBackgroundSettings();
+            }
+        });
+        findViewById(R.id.row_ai_settings).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAiSettingsDialog();
+            }
+        });
+        findViewById(R.id.row_ai_classify).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAiClassify();
+            }
+        });
+        findViewById(R.id.row_clear).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirmClear();
+            }
+        });
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                aiResultIds = null;
+                refresh();
+            }
+        });
+        findViewById(R.id.btn_search_clear).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                aiResultIds = null;
+                if (search.getText() != null && search.getText().length() > 0) {
+                    search.setText("");
+                } else {
+                    refresh();
+                }
+            }
+        });
+        addPressAnimation(findViewById(R.id.btn_search_clear));
+        search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    String q = v.getText() == null ? "" : v.getText().toString().trim();
+                    if (q.isEmpty()) {
+                        return true;
+                    }
+                    if (!aiBusy && !isUiGone() && ensureAiReady()) {
+                        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                        if (imm != null) {
+                            imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+                        }
+                        performAiSearch(q);
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+        updateAppButton();
+        updateCategoryButton();
+        store.recomputeActionNeeded();
+        applyPinRules();
+        selectTab(0);
+    }
+
+    private void selectTab(int tab) {
+        if (tab != 0 && selecting) {
+            exitSelection();
+        }
+        int oldTab = currentTab;
+        currentTab = tab;
+        boolean showList = tab == 0;
+        pageNotifications.setVisibility(showList ? View.VISIBLE : View.GONE);
+        pageTodo.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
+        updateTabStyles();
+        boolean animate = tab != oldTab;
+        moveTabIndicator(tab, animate);
+        if (animate) {
+            View target = showList ? pageNotifications : (tab == 1 ? pageTodo : pageSettings);
+            if (target != null) {
+                int direction = tab > oldTab ? 1 : -1;
+                target.animate().cancel();
+                target.setAlpha(0f);
+                target.setTranslationX(direction * dp(28));
+                target.animate().alpha(1f).translationX(0f)
+                        .setDuration(260)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+            }
+        }
+        if (showList) {
+            refresh();
+        } else if (tab == 1) {
+            refreshTodo();
+        } else if (tab == 2) {
+            updateSettingsUi();
+        }
+    }
+
+    private void moveTabIndicator(final int tab, final boolean animate) {
+        if (tabIndicator == null) {
+            return;
+        }
+        View parent = (View) tabIndicator.getParent();
+        if (parent == null) {
+            return;
+        }
+        int innerWidth = parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
+        if (innerWidth <= 0) {
+            parent.post(new Runnable() {
+                @Override
+                public void run() {
+                    moveTabIndicator(tab, false);
+                }
+            });
+            return;
+        }
+        int tabWidth = innerWidth / 3;
+        int indicatorWidth = Math.max(1, tabWidth - dp(12));
+        ViewGroup.LayoutParams lp = tabIndicator.getLayoutParams();
+        if (lp.width != indicatorWidth) {
+            lp.width = indicatorWidth;
+            tabIndicator.setLayoutParams(lp);
+        }
+        float target = tabWidth * tab + (tabWidth - indicatorWidth) / 2f;
+        tabIndicator.animate().cancel();
+        if (animate) {
+            tabIndicator.animate()
+                    .translationX(target)
+                    .setDuration(460)
+                    .setInterpolator(new OvershootInterpolator(1.5f))
+                    .start();
+        } else {
+            tabIndicator.setTranslationX(target);
+        }
+    }
+
+    private void addPressAnimation(final View view) {
+        if (view == null) {
+            return;
+        }
+        view.setDefaultFocusHighlightEnabled(false);
+        view.setClipToOutline(true);
+        view.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (!v.isEnabled()) {
+                    return false;
+                }
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        v.animate().cancel();
+                        v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start();
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        v.animate().cancel();
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
+                        break;
+                }
+                return false;
+            }
+        });
+    }
+
+    private void updateSettingsUi() {
+        if (accessStatus != null) {
+            accessStatus.setText(isAccessEnabled() ? "已开启" : "未开启，点这里开启");
+        }
+        if (aiSettingsStatus != null) {
+            aiSettingsStatus.setText(AiClient.isConfigured(this) ? "已配置" : "未配置，点这里填写");
+        }
+        if (pinRulesStatus != null) {
+            int count = PinRules.keywords(this).size();
+            pinRulesStatus.setText(count == 0 ? "未设置" : count + " 条关键词");
+        }
+        if (themeStatus != null) {
+            String mode = ThemePrefs.mode(this);
+            themeStatus.setText(ThemePrefs.SYSTEM.equals(mode) ? "跟随系统"
+                    : (ThemePrefs.DARK.equals(mode) ? "黑暗" : "明亮"));
+        }
+        if (batteryStatus != null) {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            batteryStatus.setText(ignoring ? "已允许" : "未设置，点这里设置");
+        }
+        if (spamFilterStatus != null) {
+            int kw = SpamFilter.keywords(this).size();
+            int count = SpamFilter.filteredCount(this);
+            spamFilterStatus.setText(kw == 0 ? "未设置" : kw + " 条关键词 · 已过滤 " + count + " 条");
+        }
+    }
+
+    private void showSpamFilterDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView tip = new TextView(this);
+        tip.setText("标题、内容或 App 名包含关键词就不记录\n只作用于之后收到的通知，每行一个关键词");
+        tip.setTextSize(12f);
+        tip.setTextColor(getColor(R.color.muted));
+        tip.setPadding(0, 0, 0, dp(10));
+        box.addView(tip);
+        final EditText input = new EditText(this);
+        input.setText(SpamFilter.raw(this));
+        input.setTextSize(14f);
+        input.setTextColor(getColor(R.color.text));
+        input.setHintTextColor(getColor(R.color.placeholder));
+        input.setHint("每行一个关键词");
+        input.setBackgroundResource(R.drawable.bg_glass_16);
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMinLines(5);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        box.addView(input);
+        showGlassDialog("垃圾消息过滤", box, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                SpamFilter.save(MainActivity.this, input.getText().toString());
+                updateSettingsUi();
+            }
+        });
+    }
+
+    private void openBatterySettings() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } else {
+                Intent request = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                request.setData(android.net.Uri.parse("package:" + getPackageName()));
+                startActivity(request);
+            }
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "打不开系统设置", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void openBackgroundSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(android.net.Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "打不开系统设置", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applySystemBars() {
+        int flags = getWindow().getDecorView().getSystemUiVisibility();
+        boolean dark = ThemePrefs.isDark(this);
+        if (dark) {
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        } else {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(dark ? 0 : mask, mask);
+            }
+        }
+    }
+
+    private void showThemeDialog() {
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final Dialog[] holder = new Dialog[1];
+        final String[] names = {"跟随系统", "明亮", "黑暗"};
+        final String[] modes = {ThemePrefs.SYSTEM, ThemePrefs.LIGHT, ThemePrefs.DARK};
+        String current = ThemePrefs.mode(this);
+        for (int i = 0; i < names.length; i++) {
+            final String name = names[i];
+            final String mode = modes[i];
+            boolean active = current.equals(mode);
+            TextView row = new TextView(this);
+            row.setText(name);
+            row.setTextSize(14f);
+            row.setTextColor(getColor(active ? R.color.glass_active_text : R.color.text));
+            row.setBackgroundResource(active ? R.drawable.bg_glass_tint : R.drawable.bg_glass_16);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(11), dp(14), dp(11));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            row.setLayoutParams(rlp);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ThemePrefs.saveMode(MainActivity.this, mode);
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    ThemePrefs.apply(MainActivity.this);
+                    recreate();
+                }
+            });
+            list.addView(row);
+        }
+        holder[0] = showGlassDialog("主题", list, null, null, false, null);
+    }
+
+    private void updateTabStyles() {
+        styleTab(tabNotify, iconNotify, labelNotify, currentTab == 0);
+        styleTab(tabSaved, iconSaved, labelSaved, currentTab == 1);
+        styleTab(tabSettings, iconSettings, labelSettings, currentTab == 2);
+    }
+
+    private void styleTab(View tab, ImageView icon, TextView label, boolean active) {
+        int color = getColor(active ? R.color.glass_active_text : R.color.muted);
+        icon.setImageTintList(ColorStateList.valueOf(color));
+        label.setTextColor(color);
+        label.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!receiverRegistered) {
+            IntentFilter filter = new IntentFilter(XinxiaListenerService.ACTION_REFRESH);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(refreshReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(refreshReceiver, filter);
+            }
+            receiverRegistered = true;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(refreshReceiver);
+            } catch (Exception ignored) {
+            }
+            receiverRegistered = false;
+        }
+        long now = System.currentTimeMillis();
+        prefs.edit().putLong("last_seen", now).apply();
+        lastSeen = now;
+    }
+
+    @Override
+    protected void onDestroy() {
+        Log.d(TAG, "onDestroy");
+        dismissAiLoading();
+        if (store != null) {
+            store.close();
+        }
+        super.onDestroy();
+    }
+
+    private void refresh() {
+        rebuildAppList();
+        applyList();
+        updateHeader();
+        updateBanner();
+        updateSettingsUi();
+        refreshTodo();
+    }
+
+    private void refreshTodo() {
+        if (todoAdapter == null) {
+            return;
+        }
+        List<NotificationStore.Item> todos = store.queryTodo();
+        int done = 0;
+        for (NotificationStore.Item item : todos) {
+            if (item.todoDone) {
+                done++;
+            }
+        }
+        List<NotificationStore.Item> shown = new ArrayList<>();
+        for (NotificationStore.Item item : todos) {
+            if (item.todoDone == todoShowDone) {
+                shown.add(item);
+            }
+        }
+        todoAdapter.setItems(shown);
+        todoTabOpen.setText("未完成 " + (todos.size() - done));
+        todoTabDone.setText("已完成 " + done);
+        styleTodoTab(todoTabOpen, !todoShowDone);
+        styleTodoTab(todoTabDone, todoShowDone);
+        todoEmpty.setText(todoShowDone
+                ? "还没有已完成的待办"
+                : "还没有待办\n需要完成的消息会自动出现在这里");
+    }
+
+    private void styleTodoTab(TextView tab, boolean active) {
+        if (tab == null) {
+            return;
+        }
+        tab.setTextColor(getColor(active ? R.color.glass_active_text : R.color.muted));
+        if (active) {
+            tab.setBackgroundResource(R.drawable.bg_glass_tint);
+        } else {
+            tab.setBackgroundResource(0);
+        }
+    }
+
+    private void cleanupMissedTodos() {
+        store.cleanupCompletedTodos();
+        store.cleanupOldNotifications();
+        AlarmScheduler.scheduleNextMidnight(this);
+        AlarmScheduler.scheduleNextHour(this);
+    }
+
+    private void showAddTodoDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final EditText title = makeInput("要做什么", "", false);
+        box.addView(title);
+        final EditText note = new EditText(this);
+        note.setTextSize(14f);
+        note.setTextColor(getColor(R.color.text));
+        note.setHintTextColor(getColor(R.color.placeholder));
+        note.setHint("备注（可选）");
+        note.setBackgroundResource(R.drawable.bg_glass_16);
+        note.setPadding(dp(14), dp(12), dp(14), dp(12));
+        note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        note.setMinLines(2);
+        note.setGravity(Gravity.TOP | Gravity.START);
+        box.addView(note);
+        TextView catLabel = new TextView(this);
+        catLabel.setText("分类");
+        catLabel.setTextSize(12f);
+        catLabel.setTextColor(getColor(R.color.muted));
+        catLabel.setPadding(0, dp(10), 0, dp(4));
+        box.addView(catLabel);
+        final TextView category = new TextView(this);
+        category.setTextSize(14f);
+        category.setTextColor(getColor(R.color.text));
+        category.setBackgroundResource(R.drawable.bg_glass_16);
+        category.setPadding(dp(14), dp(12), dp(14), dp(12));
+        category.setGravity(Gravity.CENTER_VERTICAL);
+        category.setText("其他 ▾");
+        final String[] cats = {"其他", "工作", "社交", "账单", "快递", "验证码"};
+        final String[] selectedCat = {"其他"};
+        category.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int checked = 0;
+                for (int i = 0; i < cats.length; i++) {
+                    if (cats[i].equals(selectedCat[0])) {
+                        checked = i;
+                        break;
+                    }
+                }
+                final LinearLayout list = new LinearLayout(MainActivity.this);
+                list.setOrientation(LinearLayout.VERTICAL);
+                final Dialog[] holder = new Dialog[1];
+                for (int i = 0; i < cats.length; i++) {
+                    final String cat = cats[i];
+                    TextView row = new TextView(MainActivity.this);
+                    row.setText(cat);
+                    row.setTextSize(14f);
+                    row.setTextColor(getColor(R.color.text));
+                    row.setBackgroundResource(R.drawable.bg_glass_16);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(14), dp(11), dp(14), dp(11));
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(8);
+                    row.setLayoutParams(rlp);
+                    row.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            selectedCat[0] = cat;
+                            category.setText(cat + " ▾");
+                            if (holder[0] != null) {
+                                holder[0].dismiss();
+                            }
+                        }
+                    });
+                    list.addView(row);
+                }
+                holder[0] = showGlassDialog("选择分类", list, null, null, false, null);
+            }
+        });
+        box.addView(category);
+        showGlassDialog("添加待办", box, "取消", "添加", false, new Runnable() {
+            @Override
+            public void run() {
+                String t = title.getText().toString().trim();
+                if (t.isEmpty()) {
+                    return;
+                }
+                store.addManualTodo(t, note.getText().toString().trim(), selectedCat[0]);
+                todoShowDone = false;
+                refreshTodo();
+            }
+        });
+    }
+
+    private void applyList() {
+        String q = search.getText() == null ? "" : search.getText().toString();
+        List<NotificationStore.Item> items;
+        if (aiResultIds != null) {
+            List<NotificationStore.Item> all = store.query(null, null, null);
+            items = new ArrayList<>();
+            for (NotificationStore.Item item : all) {
+                if (aiResultIds.contains(item.id)) {
+                    items.add(item);
+                }
+            }
+        } else {
+            items = store.query(selectedPkg, q, selectedCategory);
+        }
+        adapter.setItems(items);
+        if (selecting) {
+            Set<Long> visible = new HashSet<>();
+            for (NotificationStore.Item item : items) {
+                visible.add(item.id);
+            }
+            selectedIds.retainAll(visible);
+            updateSelectionUi();
+        }
+        View clearBtn = findViewById(R.id.btn_search_clear);
+        if (clearBtn != null) {
+            clearBtn.setVisibility((aiResultIds != null || !q.trim().isEmpty())
+                    ? View.VISIBLE : View.GONE);
+        }
+        boolean searchNoResult = !q.trim().isEmpty() && items.isEmpty();
+        boolean aiNoResult = aiResultIds != null && items.isEmpty();
+        if (searchHint != null) {
+            if (!aiNoResult && searchNoResult) {
+                searchHint.setText("没有匹配的通知");
+                searchHint.setVisibility(View.VISIBLE);
+            } else {
+                searchHint.setVisibility(View.GONE);
+            }
+        }
+        boolean filtered = aiResultIds != null
+                || selectedPkg != null || selectedCategory != null || !q.trim().isEmpty();
+        empty.setText(aiResultIds != null
+                ? (aiNoResult ? "AI 没有找到相关通知" : "")
+                : (searchNoResult ? ""
+                : (filtered ? "没有匹配的通知" : "还没有记录\n开启通知使用权后，通知会出现在这里")));
+        View aiSummary = findViewById(R.id.btn_ai_summary);
+        if (aiSummary != null) {
+            boolean hasData = !items.isEmpty();
+            aiSummary.setEnabled(hasData);
+            aiSummary.setAlpha(hasData ? 1f : 0.45f);
+        }
+    }
+
+    private void updateCategoryButton() {
+        if (btnCategory == null) {
+            return;
+        }
+        boolean active = selectedCategory != null;
+        btnCategory.setText(active ? "分类：" + selectedCategory : "分类 ▾");
+        btnCategory.setBackgroundResource(active ? R.drawable.bg_glass_tint : R.drawable.bg_glass_pill);
+        btnCategory.setTextColor(getColor(active ? R.color.glass_active_text : R.color.chip_ink));
+        btnCategory.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
+    private void showCategorySheet() {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.bg_sheet);
+        root.setPadding(dp(16), dp(12), dp(16), dp(18));
+
+        View handle = new View(this);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(38), dp(5));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.bottomMargin = dp(14);
+        handle.setLayoutParams(hp);
+        handle.setBackgroundResource(R.drawable.bg_sheet_handle);
+        root.addView(handle);
+
+        TextView title = new TextView(this);
+        title.setText("按分类筛选");
+        title.setTextSize(17f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(getColor(R.color.text));
+        root.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("选一个分类，只看这类通知");
+        sub.setTextSize(12f);
+        sub.setTextColor(getColor(R.color.muted));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = dp(4);
+        subLp.bottomMargin = dp(14);
+        sub.setLayoutParams(subLp);
+        root.addView(sub);
+
+        String[] cats = {null, "验证码", "快递", "账单", "工作", "社交", "其他"};
+        for (int rowStart = 0; rowStart < cats.length; rowStart += 4) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            for (int i = rowStart; i < Math.min(rowStart + 4, cats.length); i++) {
+                final String cat = cats[i];
+                boolean active = TextUtils.equals(cat, selectedCategory);
+                TextView opt = new TextView(this);
+                opt.setText(cat == null ? "全部分类" : cat);
+                opt.setTextSize(13f);
+                opt.setGravity(Gravity.CENTER);
+                opt.setPadding(dp(14), 0, dp(14), 0);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
+                lp.rightMargin = dp(9);
+                lp.bottomMargin = dp(9);
+                opt.setLayoutParams(lp);
+                opt.setBackgroundResource(active ? R.drawable.bg_glass_tint : R.drawable.bg_glass_pill);
+                opt.setTextColor(getColor(active ? R.color.glass_active_text : R.color.chip_ink));
+                opt.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+                opt.setClickable(true);
+                opt.setFocusable(true);
+                addPressAnimation(opt);
+                opt.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        aiResultIds = null;
+                        selectedCategory = cat;
+                        updateCategoryButton();
+                        applyList();
+                        dialog.dismiss();
+                    }
+                });
+                row.addView(opt);
+            }
+            root.addView(row);
+        }
+        dialog.setContentView(root);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setWindowAnimations(R.style.SheetAnim);
+        }
+        dialog.show();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+    }
+
+    private void rebuildAppList() {
+        List<NotificationStore.AppEntry> entries = new ArrayList<>();
+        entries.add(new NotificationStore.AppEntry(null, "全部 App"));
+        entries.addAll(store.apps());
+        boolean changed = entries.size() != appEntries.size();
+        if (!changed) {
+            for (int i = 0; i < entries.size(); i++) {
+                NotificationStore.AppEntry a = entries.get(i);
+                NotificationStore.AppEntry b = appEntries.get(i);
+                if (!TextUtils.equals(a.pkg, b.pkg) || !TextUtils.equals(a.label, b.label)) {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        boolean selectedExists = false;
+        for (NotificationStore.AppEntry e : entries) {
+            if (TextUtils.equals(e.pkg, selectedPkg)) {
+                selectedExists = true;
+                break;
+            }
+        }
+        if (!selectedExists) {
+            selectedPkg = null;
+        }
+        appEntries.clear();
+        appEntries.addAll(entries);
+        updateAppButton();
+    }
+
+    private void updateAppButton() {
+        if (btnApp == null) {
+            return;
+        }
+        boolean active = selectedPkg != null;
+        String label = null;
+        if (active) {
+            for (NotificationStore.AppEntry entry : appEntries) {
+                if (TextUtils.equals(entry.pkg, selectedPkg)) {
+                    label = entry.label;
+                    break;
+                }
+            }
+        }
+        if (label == null) {
+            active = false;
+            selectedPkg = null;
+            label = "全部 App";
+        }
+        btnApp.setText((active ? "App：" + label : label) + " ▾");
+        btnApp.setBackgroundResource(active ? R.drawable.bg_glass_tint : R.drawable.bg_glass_pill);
+        btnApp.setTextColor(getColor(active ? R.color.glass_active_text : R.color.chip_ink));
+        btnApp.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
+    private void showAppSheet() {
+        if (appEntries.isEmpty()) {
+            appEntries.add(new NotificationStore.AppEntry(null, "全部 App"));
+        }
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.bg_sheet);
+        root.setPadding(dp(16), dp(12), dp(16), dp(18));
+
+        View handle = new View(this);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(38), dp(5));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.bottomMargin = dp(14);
+        handle.setLayoutParams(hp);
+        handle.setBackgroundResource(R.drawable.bg_sheet_handle);
+        root.addView(handle);
+
+        TextView title = new TextView(this);
+        title.setText("按 App 筛选");
+        title.setTextSize(17f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(getColor(R.color.text));
+        root.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("选一个 App，只看它的通知");
+        sub.setTextSize(12f);
+        sub.setTextColor(getColor(R.color.muted));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = dp(4);
+        subLp.bottomMargin = dp(14);
+        sub.setLayoutParams(subLp);
+        root.addView(sub);
+
+        ScrollView scroll = new ScrollView(this);
+        int rows = (appEntries.size() + 1) / 2;
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(rows, 6) * dp(49) + dp(8));
+        scroll.setLayoutParams(scrollLp);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        for (int start = 0; start < appEntries.size(); start += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            for (int c = 0; c < 2; c++) {
+                int index = start + c;
+                if (index >= appEntries.size()) {
+                    View spacer = new View(this);
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+                    slp.rightMargin = dp(8);
+                    spacer.setLayoutParams(slp);
+                    row.addView(spacer);
+                    continue;
+                }
+                final NotificationStore.AppEntry entry = appEntries.get(index);
+                boolean active = TextUtils.equals(entry.pkg, selectedPkg);
+                TextView opt = new TextView(this);
+                opt.setText(entry.label);
+                opt.setTextSize(13f);
+                opt.setSingleLine(true);
+                opt.setEllipsize(TextUtils.TruncateAt.END);
+                opt.setGravity(Gravity.CENTER);
+                opt.setPadding(dp(10), 0, dp(10), 0);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+                lp.rightMargin = dp(8);
+                lp.bottomMargin = dp(9);
+                opt.setLayoutParams(lp);
+                opt.setBackgroundResource(active ? R.drawable.bg_glass_tint : R.drawable.bg_glass_pill);
+                opt.setTextColor(getColor(active ? R.color.glass_active_text : R.color.chip_ink));
+                opt.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+                opt.setClickable(true);
+                opt.setFocusable(true);
+                addPressAnimation(opt);
+                opt.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        aiResultIds = null;
+                        selectedPkg = entry.pkg;
+                        updateAppButton();
+                        applyList();
+                        dialog.dismiss();
+                    }
+                });
+                row.addView(opt);
+            }
+            content.addView(row);
+        }
+        scroll.addView(content);
+        root.addView(scroll);
+
+        dialog.setContentView(root);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setWindowAnimations(R.style.SheetAnim);
+        }
+        dialog.show();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+    }
+
+    private void updateHeader() {
+        newCount.setText(String.valueOf(store.countSince(lastSeen)));
+        int unread = store.unreadCount();
+        unreadCount.setText(String.valueOf(unread));
+        totalCount.setText(String.valueOf(store.totalCount()));
+        View markAll = findViewById(R.id.btn_mark_all);
+        if (markAll != null) {
+            markAll.setVisibility(unread > 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private boolean isAccessEnabled() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName() + "/");
+    }
+
+    private void updateBanner() {
+        banner.setVisibility(isAccessEnabled() ? View.GONE : View.VISIBLE);
+    }
+
+    private void openAccessSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, "打不开系统设置", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean ensureAiReady() {
+        if (!AiClient.hasNetwork(this)) {
+            Toast.makeText(this, "当前没有网络，联网后 AI 功能会自动可用", Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (!AiClient.isConfigured(this)) {
+            Toast.makeText(this, "先在“AI 设置”里填接口地址、模型和密钥", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        return true;
+    }
+
+    private String buildContext(List<NotificationStore.Item> items, int limit, boolean numbered) {
+        SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (NotificationStore.Item it : items) {
+            if (count >= limit) {
+                break;
+            }
+            String label = it.label == null ? it.pkg : it.label;
+            String title = it.title == null ? "" : it.title.replace("\n", " ").replace("|", " ");
+            String text = it.text == null ? "" : it.text.replace("\n", " ").replace("|", " ");
+            if (text.length() > 220) {
+                text = text.substring(0, 220) + "…";
+            }
+            String cat = TextUtils.isEmpty(it.category) ? "" : " | " + it.category;
+            if (numbered) {
+                sb.append(count + 1).append(" | ");
+            } else {
+                sb.append("- ");
+            }
+            sb.append(label).append(" | ").append(title).append(" | ").append(text)
+                    .append(" | ").append(fmt.format(new Date(it.postTime))).append(cat).append('\n');
+            count++;
+        }
+        return sb.toString();
+    }
+
+    private boolean isUiGone() {
+        return isFinishing() || isDestroyed();
+    }
+
+    private void showAiLoading(String message) {
+        if (isUiGone()) {
+            Log.d(TAG, "showAiLoading skipped, ui gone");
+            return;
+        }
+        Log.d(TAG, "showAiLoading " + message);
+        aiBusy = true;
+        View view = View.inflate(this, R.layout.dialog_ai_loading, null);
+        TextView label = view.findViewById(R.id.loading_text);
+        if (label != null) {
+            label.setText(message);
+        }
+        aiLoadingText = label;
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(view);
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        final View contentRoot = findViewById(android.R.id.content);
+        if (Build.VERSION.SDK_INT >= 31) {
+            contentRoot.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                    dp(12), dp(12), android.graphics.Shader.TileMode.CLAMP));
+        }
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    contentRoot.setRenderEffect(null);
+                }
+            }
+        });
+        aiLoadingDialog = dialog;
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.CENTER);
+            w.setWindowAnimations(0);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.42f);
+        }
+    }
+
+    private void setAiLoadingText(String message) {
+        if (aiLoadingText != null) {
+            aiLoadingText.setText(message);
+        }
+    }
+
+    private void dismissAiLoading() {
+        Log.d(TAG, "dismissAiLoading");
+        aiBusy = false;
+        aiLoadingText = null;
+        if (aiLoadingDialog != null) {
+            try {
+                aiLoadingDialog.dismiss();
+            } catch (Exception ignored) {
+            }
+            aiLoadingDialog = null;
+        }
+    }
+
+    private void showAiSummary() {
+        if (!ensureAiReady() || aiBusy) {
+            return;
+        }
+        String q = search.getText() == null ? "" : search.getText().toString();
+        List<NotificationStore.Item> current = store.query(selectedPkg, q, selectedCategory);
+        List<NotificationStore.Item> unread = new ArrayList<>();
+        for (NotificationStore.Item it : current) {
+            if (!it.read) {
+                unread.add(it);
+            }
+        }
+        final boolean unreadOnly = !unread.isEmpty();
+        List<NotificationStore.Item> targets = unreadOnly ? unread : current;
+        if (targets.isEmpty()) {
+            return;
+        }
+        showAiLoading("AI 正在总结…");
+        if (targets.size() <= SUMMARY_BATCH) {
+            requestSummary(targets, unreadOnly);
+        } else {
+            summarizeBatches(targets, 0, new ArrayList<String>(), unreadOnly);
+        }
+    }
+
+    private void requestSummary(final List<NotificationStore.Item> targets, final boolean unreadOnly) {
+        String prompt = "请把下面的" + (unreadOnly ? "未读通知" : "通知")
+                + "整理成最多 5 条中文要点，按重要性排序，不要编造，"
+                + "每条以“- ”开头；如果只有一两条，就简短总结。\n\n"
+                + buildContext(targets, SUMMARY_BATCH, false);
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                Log.d(TAG, "summary callback uiGone=" + isUiGone() + " error=" + error
+                        + " textLen=" + (text == null ? -1 : text.length()));
+                if (isUiGone()) {
+                    return;
+                }
+                dismissAiLoading();
+                if (error != null) {
+                    showResultDialog("AI 总结失败", error);
+                } else {
+                    showResultDialog(unreadOnly ? "未读总结" : "通知总结", text);
+                }
+                Log.d(TAG, "summary dialog shown");
+            }
+        });
+    }
+
+    private void summarizeBatches(final List<NotificationStore.Item> targets, final int start,
+                                  final List<String> partials, final boolean unreadOnly) {
+        if (isUiGone()) {
+            return;
+        }
+        if (start >= targets.size()) {
+            mergeSummaries(partials, unreadOnly);
+            return;
+        }
+        int total = (targets.size() + SUMMARY_BATCH - 1) / SUMMARY_BATCH;
+        final int batchNo = start / SUMMARY_BATCH + 1;
+        setAiLoadingText("AI 正在总结 " + batchNo + "/" + total + "…");
+        int end = Math.min(start + SUMMARY_BATCH, targets.size());
+        List<NotificationStore.Item> batch = new ArrayList<>(targets.subList(start, end));
+        String prompt = "请把下面这批通知压缩成最多 3 条中文要点，按重要性排序，不要编造，"
+                + "每条以“- ”开头。\n\n" + buildContext(batch, SUMMARY_BATCH, false);
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (isUiGone()) {
+                    return;
+                }
+                if (error != null) {
+                    dismissAiLoading();
+                    showResultDialog("AI 总结失败", "第 " + batchNo + "/" + total + " 批失败：" + error);
+                    return;
+                }
+                partials.add(text);
+                summarizeBatches(targets, end, partials, unreadOnly);
+            }
+        });
+    }
+
+    private void mergeSummaries(final List<String> partials, final boolean unreadOnly) {
+        setAiLoadingText("AI 正在合并总结…");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < partials.size(); i++) {
+            sb.append("第 ").append(i + 1).append(" 批：\n").append(partials.get(i)).append("\n\n");
+        }
+        String prompt = "下面是按批整理的通知摘要，请合并成最多 5 条中文要点，按重要性排序，不要编造，"
+                + "每条以“- ”开头。\n\n" + sb;
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (isUiGone()) {
+                    return;
+                }
+                dismissAiLoading();
+                if (error != null) {
+                    showResultDialog("AI 总结失败", error);
+                } else {
+                    showResultDialog(unreadOnly ? "未读总结" : "通知总结", text);
+                }
+            }
+        });
+    }
+
+    private void performAiSearch(final String q) {
+        if (aiBusy || isUiGone()) {
+            return;
+        }
+        List<NotificationStore.Item> all = store.query(null, null, null);
+        if (all.isEmpty()) {
+            return;
+        }
+        List<NotificationStore.Item> local = store.query(null, q, null);
+        final List<NotificationStore.Item> candidates =
+                (local != null && !local.isEmpty() && local.size() < all.size()) ? local : all;
+        showAiLoading("AI 正在搜索…");
+        if (candidates.size() <= SEARCH_BATCH) {
+            requestSearch(q, candidates);
+        } else {
+            searchBatches(q, candidates, 0, new HashSet<Long>());
+        }
+    }
+
+    private void requestSearch(final String q, final List<NotificationStore.Item> targets) {
+        String prompt = "用户的问题：" + q + "\n\n"
+                + "下面是通知记录，每条前面有编号。请只找出与问题相关的记录，"
+                + "只输出这些记录的编号，每行一个数字，不要输出其他内容；"
+                + "没有相关就只输出“无”，不要编造。\n\n"
+                + buildContext(targets, SEARCH_BATCH, true);
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (isUiGone()) {
+                    return;
+                }
+                dismissAiLoading();
+                if (error != null) {
+                    showResultDialog("AI 搜索失败", error);
+                } else {
+                    showAiResults(parseAiIds(text, targets));
+                }
+            }
+        });
+    }
+
+    private void searchBatches(final String q, final List<NotificationStore.Item> targets,
+                               final int start, final Set<Long> found) {
+        if (isUiGone()) {
+            return;
+        }
+        if (start >= targets.size()) {
+            dismissAiLoading();
+            showAiResults(found);
+            return;
+        }
+        int total = (targets.size() + SEARCH_BATCH - 1) / SEARCH_BATCH;
+        final int batchNo = start / SEARCH_BATCH + 1;
+        setAiLoadingText("AI 正在搜索 " + batchNo + "/" + total + "…");
+        int end = Math.min(start + SEARCH_BATCH, targets.size());
+        final List<NotificationStore.Item> batch = new ArrayList<>(targets.subList(start, end));
+        String prompt = "用户的问题：" + q + "\n\n"
+                + "下面是通知记录，每条前面有编号。请只找出与问题相关的记录，"
+                + "只输出这些记录的编号，每行一个数字，不要输出其他内容；"
+                + "没有相关就只输出“无”，不要编造。\n\n"
+                + buildContext(batch, SEARCH_BATCH, true);
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (isUiGone()) {
+                    return;
+                }
+                if (error != null) {
+                    dismissAiLoading();
+                    showResultDialog("AI 搜索失败", "第 " + batchNo + "/" + total + " 批失败：" + error);
+                    return;
+                }
+                found.addAll(parseAiIds(text, batch));
+                searchBatches(q, targets, end, found);
+            }
+        });
+    }
+
+    private Set<Long> parseAiIds(String text, List<NotificationStore.Item> targets) {
+        Set<Long> out = new HashSet<>();
+        if (text == null || targets == null || targets.isEmpty()) {
+            return out;
+        }
+        String clean = text.replace("。", "").replace("，", ",");
+        for (String token : clean.split("[\\r\\n,，;；\\s]+")) {
+            String s = token.trim();
+            if (s.isEmpty() || "无".equals(s)) {
+                continue;
+            }
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(s);
+            if (m.find()) {
+                try {
+                    int n = Integer.parseInt(m.group(1));
+                    if (n >= 1 && n <= targets.size()) {
+                        out.add(targets.get(n - 1).id);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return out;
+    }
+
+    private void showAiResults(Set<Long> ids) {
+        if (isUiGone()) {
+            return;
+        }
+        if (selecting) {
+            exitSelection();
+        }
+        aiResultIds = new HashSet<>(ids);
+        selectedPkg = null;
+        selectedCategory = null;
+        updateAppButton();
+        updateCategoryButton();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null && search.getWindowToken() != null) {
+            imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
+        }
+        refresh();
+    }
+
+    private void showAiClassify() {
+        if (!ensureAiReady() || aiBusy) {
+            return;
+        }
+        List<NotificationStore.Item> all = store.query(null, null, null);
+        if (all.isEmpty()) {
+            return;
+        }
+        showAiLoading("AI 正在整理分类…");
+        classifyBatch(all, 0, 0);
+    }
+
+    private void classifyBatch(final List<NotificationStore.Item> targets, final int start, final int updatedSoFar) {
+        if (isUiGone()) {
+            return;
+        }
+        if (start >= targets.size()) {
+            dismissAiLoading();
+            refresh();
+            return;
+        }
+        int end = Math.min(start + 40, targets.size());
+        final List<NotificationStore.Item> batch = new ArrayList<>(targets.subList(start, end));
+        String prompt = "请把下面每条通知分类为：验证码、快递、账单、工作、社交、其他 之一。"
+                + "只输出每行“编号|分类”，不要输出别的，不要编造。\n\n"
+                + buildContext(batch, 40, true);
+        AiClient.completeAsync(this, prompt, new AiClient.Callback() {
+            @Override
+            public void onResult(String text, String error) {
+                if (isUiGone()) {
+                    return;
+                }
+                if (error != null) {
+                    dismissAiLoading();
+                    refresh();
+                    if (updatedSoFar > 0) {
+                        showResultDialog("AI 分类中断", "已更新 " + updatedSoFar + " 条；后续失败：" + error);
+                    } else {
+                        showResultDialog("AI 分类失败", error);
+                    }
+                    return;
+                }
+                int updated = 0;
+                String[] lines = text.split("\\r?\\n");
+                for (String line : lines) {
+                    line = line.trim();
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    String[] parts = line.split("\\|");
+                    if (parts.length < 2) {
+                        continue;
+                    }
+                    String idxText = parts[0].replaceAll("[^0-9]", "");
+                    if (idxText.isEmpty()) {
+                        continue;
+                    }
+                    int idx;
+                    try {
+                        idx = Integer.parseInt(idxText);
+                    } catch (Exception e) {
+                        continue;
+                    }
+                    String cat = parts[1].trim();
+                    if (!isAiCategory(cat) || idx < 1 || idx > batch.size()) {
+                        continue;
+                    }
+                    store.updateCategory(batch.get(idx - 1).id, cat);
+                    updated++;
+                }
+                classifyBatch(targets, end, updatedSoFar + updated);
+            }
+        });
+    }
+
+    private boolean isAiCategory(String s) {
+        return "验证码".equals(s) || "快递".equals(s) || "账单".equals(s)
+                || "工作".equals(s) || "社交".equals(s) || "其他".equals(s);
+    }
+
+    private void showAiSettingsDialog() {
+        final AiClient.Config cfg = AiClient.getConfig(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView tip = new TextView(this);
+        tip.setText("接口需兼容 OpenAI（自动补 /chat/completions）；密钥只保存在本机");
+        tip.setTextSize(12f);
+        tip.setTextColor(getColor(R.color.muted));
+        tip.setPadding(0, 0, 0, dp(10));
+        box.addView(tip);
+        final EditText url = makeInput("接口地址", cfg.url, false);
+        final EditText model = makeInput("模型名", cfg.model, false);
+        final EditText key = makeInput("API 密钥", cfg.key, true);
+        box.addView(url);
+        box.addView(model);
+        box.addView(key);
+        showGlassDialog("AI 设置", box, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                String u = url.getText().toString().trim();
+                String m = model.getText().toString().trim();
+                String k = key.getText().toString().trim();
+                AiClient.saveConfig(MainActivity.this, u, m, k);
+                updateSettingsUi();
+            }
+        });
+    }
+
+    private EditText makeInput(String hint, String value, boolean password) {
+        EditText e = new EditText(this);
+        e.setTextSize(14f);
+        e.setTextColor(getColor(R.color.text));
+        e.setHintTextColor(getColor(R.color.placeholder));
+        e.setHint(hint);
+        e.setText(value == null ? "" : value);
+        e.setSingleLine(true);
+        e.setBackgroundResource(R.drawable.bg_glass_16);
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        if (password) {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        } else {
+            e.setInputType(InputType.TYPE_CLASS_TEXT);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        e.setLayoutParams(lp);
+        return e;
+    }
+
+    private Dialog showGlassDialog(String title, View body, String cancelText, String confirmText,
+                                   boolean danger, final Runnable onConfirm) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View view = getLayoutInflater().inflate(R.layout.dialog_glass, null);
+        ((TextView) view.findViewById(R.id.glass_title)).setText(title);
+        FrameLayout bodyBox = view.findViewById(R.id.glass_body);
+        if (body != null) {
+            if (body.getLayoutParams() != null) {
+                bodyBox.addView(body, body.getLayoutParams());
+            } else {
+                bodyBox.addView(body);
+            }
+        }
+        TextView cancel = view.findViewById(R.id.glass_cancel);
+        TextView confirm = view.findViewById(R.id.glass_confirm);
+        if (cancelText == null) {
+            cancel.setVisibility(View.GONE);
+        } else {
+            cancel.setText(cancelText);
+            cancel.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dialog.dismiss();
+                }
+            });
+        }
+        if (confirmText == null) {
+            confirm.setVisibility(View.GONE);
+        } else {
+            confirm.setText(confirmText);
+            if (danger) {
+                confirm.setTextColor(getColor(R.color.danger));
+                confirm.setBackgroundResource(R.drawable.bg_glass_16);
+            }
+            confirm.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (onConfirm != null) {
+                        onConfirm.run();
+                    }
+                    dialog.dismiss();
+                }
+            });
+        }
+        addPressAnimation(cancel);
+        addPressAnimation(confirm);
+        dialog.setContentView(view);
+        dialog.setCanceledOnTouchOutside(true);
+        final View contentRoot = findViewById(android.R.id.content);
+        if (Build.VERSION.SDK_INT >= 31) {
+            contentRoot.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                    dp(12), dp(12), android.graphics.Shader.TileMode.CLAMP));
+        }
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    contentRoot.setRenderEffect(null);
+                }
+            }
+        });
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.42f);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            w.setWindowAnimations(R.style.GlassDialogAnim);
+            if (Build.VERSION.SDK_INT >= 31) {
+                w.setBackgroundBlurRadius(dp(24));
+            }
+        }
+        return dialog;
+    }
+
+    private void showResultDialog(String title, String text) {
+        Log.d(TAG, "showResultDialog title=" + title + " uiGone=" + isUiGone());
+        String clean = text == null ? "" : text.replace("。", "").replace("．", "");
+        TextView tv = new TextView(this);
+        tv.setText(clean);
+        tv.setTextSize(14f);
+        tv.setTextColor(getColor(R.color.snippet));
+        tv.setLineSpacing(dp(3), 1f);
+        tv.setTextIsSelectable(true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(tv, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        int h = clean.length() > 260 ? dp(360) : FrameLayout.LayoutParams.WRAP_CONTENT;
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, h));
+        showGlassDialog(title, scroll, null, "关闭", false, null);
+    }
+
+    private void showSearchResult(final String query, String text) {
+        String clean = text == null ? "" : text.replace("。", "").replace("．", "");
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View view = getLayoutInflater().inflate(R.layout.dialog_search_result, null);
+        TextView queryView = view.findViewById(R.id.search_query);
+        TextView textView = view.findViewById(R.id.search_text);
+        ScrollView scroll = view.findViewById(R.id.search_scroll);
+        queryView.setText("搜索：" + (query == null ? "" : query));
+        textView.setText(clean);
+        int h = clean.length() > 260 ? dp(320) : LinearLayout.LayoutParams.WRAP_CONTENT;
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, h));
+        view.findViewById(R.id.search_close).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        dialog.setContentView(view);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.28f);
+            w.setWindowAnimations(R.style.SheetAnim);
+        }
+    }
+
+    private List<NotificationStore.AppEntry> loadLauncherApps() {
+        List<NotificationStore.AppEntry> out = new ArrayList<>();
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> ris = getPackageManager().queryIntentActivities(i, 0);
+            Set<String> seen = new HashSet<>();
+            for (ResolveInfo ri : ris) {
+                String pkg = ri.activityInfo.packageName;
+                if (pkg == null || !seen.add(pkg)) {
+                    continue;
+                }
+                out.add(new NotificationStore.AppEntry(pkg,
+                        ri.loadLabel(getPackageManager()).toString()));
+            }
+        } catch (Exception ignored) {
+        }
+        Collections.sort(out, new Comparator<NotificationStore.AppEntry>() {
+            @Override
+            public int compare(NotificationStore.AppEntry a, NotificationStore.AppEntry b) {
+                return a.label.compareToIgnoreCase(b.label);
+            }
+        });
+        return out;
+    }
+
+    private void showExcludeDialog() {
+        final List<NotificationStore.AppEntry> apps = loadLauncherApps();
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "没有找到可选择的 App", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final Set<String> excluded = new HashSet<>(
+                prefs.getStringSet("excluded", Collections.<String>emptySet()));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        TextView tip = new TextView(this);
+        tip.setText("关闭开关的 App 不接收消息");
+        tip.setTextSize(12f);
+        tip.setTextColor(getColor(R.color.muted));
+        tip.setPadding(0, 0, 0, dp(10));
+        body.addView(tip);
+        final EditText appSearch = makeInput("搜索 App", "", false);
+        body.addView(appSearch);
+
+        final List<boolean[]> states = new ArrayList<>();
+        final List<View> rowViews = new ArrayList<>();
+        final List<String> rowLabels = new ArrayList<>();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < apps.size(); i++) {
+            final NotificationStore.AppEntry app = apps.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.bg_glass_16);
+            row.setPadding(dp(12), dp(9), dp(10), dp(9));
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(7);
+            row.setLayoutParams(rowLp);
+            ImageView icon = new ImageView(this);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            icon.setLayoutParams(iconLp);
+            try {
+                icon.setImageDrawable(getPackageManager().getApplicationIcon(app.pkg));
+            } catch (Exception e) {
+                icon.setImageResource(android.R.drawable.ic_dialog_info);
+            }
+            TextView name = new TextView(this);
+            name.setText(app.label);
+            name.setTextSize(14f);
+            name.setTextColor(getColor(R.color.text));
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            nameLp.leftMargin = dp(11);
+            name.setLayoutParams(nameLp);
+            final boolean[] state = {!excluded.contains(app.pkg)};
+            final FrameLayout toggle = new FrameLayout(this);
+            toggle.setLayoutParams(new LinearLayout.LayoutParams(dp(50), dp(28)));
+            toggle.setBackgroundResource(state[0] ? R.drawable.bg_toggle_on : R.drawable.bg_toggle_off);
+            final View thumb = new View(this);
+            FrameLayout.LayoutParams thumbLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            thumbLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+            thumbLp.leftMargin = dp(3);
+            thumb.setLayoutParams(thumbLp);
+            thumb.setBackgroundResource(R.drawable.bg_toggle_thumb);
+            thumb.setTranslationX(state[0] ? dp(22) : 0f);
+            toggle.addView(thumb);
+            row.addView(icon);
+            row.addView(name);
+            row.addView(toggle);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    state[0] = !state[0];
+                    toggle.setBackgroundResource(state[0]
+                            ? R.drawable.bg_toggle_on : R.drawable.bg_toggle_off);
+                    thumb.animate().translationX(state[0] ? dp(22) : 0f)
+                            .setDuration(170)
+                            .setInterpolator(new DecelerateInterpolator())
+                            .start();
+                }
+            });
+            addPressAnimation(row);
+            states.add(state);
+            rowViews.add(row);
+            rowLabels.add(app.label == null ? "" : app.label.toLowerCase(Locale.getDefault()));
+            list.addView(row);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(list, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        int h = apps.size() > 5 ? dp(330) : LinearLayout.LayoutParams.WRAP_CONTENT;
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, h));
+        appSearch.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase(Locale.getDefault());
+                for (int i = 0; i < rowViews.size(); i++) {
+                    rowViews.get(i).setVisibility(
+                            rowLabels.get(i).contains(q) ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
+        body.addView(scroll);
+        showGlassDialog("记录范围", body, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < apps.size(); i++) {
+                    if (states.get(i)[0]) {
+                        excluded.remove(apps.get(i).pkg);
+                    } else {
+                        excluded.add(apps.get(i).pkg);
+                    }
+                }
+                prefs.edit().putStringSet("excluded", new HashSet<>(excluded)).apply();
+            }
+        });
+    }
+
+    private void enterSelection(long id) {
+        selecting = true;
+        selectedIds.clear();
+        selectedIds.add(id);
+        updateSelectionUi();
+    }
+
+    private void toggleSelection(long id) {
+        if (selectedIds.contains(id)) {
+            selectedIds.remove(id);
+        } else {
+            selectedIds.add(id);
+        }
+        updateSelectionUi();
+    }
+
+    private void exitSelection() {
+        if (!selecting && selectedIds.isEmpty()) {
+            return;
+        }
+        selecting = false;
+        selectedIds.clear();
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        if (selectionBar == null) {
+            return;
+        }
+        if (selecting) {
+            selectionBar.setVisibility(View.VISIBLE);
+            selectionCount.setText("已选 " + selectedIds.size());
+            boolean has = !selectedIds.isEmpty();
+            int[] actionIds = {R.id.btn_sel_pin, R.id.btn_sel_unpin, R.id.btn_sel_delete};
+            for (int id : actionIds) {
+                View action = selectionBar.findViewById(id);
+                action.setEnabled(has);
+                action.setAlpha(has ? 1f : 0.4f);
+            }
+            adapter.setSelectionMode(true);
+            adapter.setSelectedIds(selectedIds);
+        } else {
+            selectionBar.setVisibility(View.GONE);
+            adapter.setSelectionMode(false);
+            adapter.setSelectedIds(null);
+        }
+    }
+
+    private boolean openSource(final NotificationStore.Item it) {
+        if (NotificationLauncher.launch(this, it.nkey)) {
+            return true;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage(it.pkg);
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(launch);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
+    }
+
+    private void pinSelected() {
+        if (selectedIds.isEmpty()) {
+            return;
+        }
+        List<Long> ids = new ArrayList<>(selectedIds);
+        for (Long id : ids) {
+            store.setPinnedByUser(id, true);
+        }
+        exitSelection();
+        refresh();
+    }
+
+    private void unpinSelected() {
+        if (selectedIds.isEmpty()) {
+            return;
+        }
+        List<Long> ids = new ArrayList<>(selectedIds);
+        for (Long id : ids) {
+            store.setPinnedByUser(id, false);
+        }
+        exitSelection();
+        refresh();
+    }
+
+    private void confirmDeleteSelected() {
+        if (selectedIds.isEmpty()) {
+            return;
+        }
+        final List<Long> ids = new ArrayList<>(selectedIds);
+        TextView body = new TextView(this);
+        body.setText("删除选中的 " + ids.size() + " 条通知？");
+        body.setTextSize(14f);
+        body.setTextColor(getColor(R.color.snippet));
+        showGlassDialog("删除通知", body, "取消", "删除", true, new Runnable() {
+            @Override
+            public void run() {
+                for (Long id : ids) {
+                    store.delete(id);
+                }
+                exitSelection();
+                refresh();
+            }
+        });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selecting) {
+            exitSelection();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void showItem(final NotificationStore.Item it) {
+        if (detailDialog != null && detailDialog.isShowing()) {
+            return;
+        }
+        if (!it.read) {
+            store.markRead(it.id);
+        }
+        String label = TextUtils.isEmpty(it.label) ? it.pkg : it.label;
+        String time = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                .format(new Date(it.postTime));
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View view = getLayoutInflater().inflate(R.layout.dialog_detail, null);
+        ImageView icon = view.findViewById(R.id.detail_icon);
+        try {
+            icon.setImageDrawable(getPackageManager().getApplicationIcon(it.pkg));
+        } catch (Exception e) {
+            icon.setImageResource(android.R.drawable.ic_dialog_info);
+        }
+        TextView source = view.findViewById(R.id.detail_source);
+        TextView meta = view.findViewById(R.id.detail_meta);
+        TextView title = view.findViewById(R.id.detail_title);
+        TextView text = view.findViewById(R.id.detail_text);
+        source.setText(label);
+        String category = TextUtils.isEmpty(it.category) ? "" : " · " + it.category;
+        meta.setText(time + category);
+        title.setText(TextUtils.isEmpty(it.title) ? label : it.title);
+        text.setText(TextUtils.isEmpty(it.text) ? "（无内容）" : it.text);
+        TextView open = view.findViewById(R.id.detail_open);
+        TextView pin = view.findViewById(R.id.detail_pin);
+        TextView delete = view.findViewById(R.id.detail_delete);
+        TextView close = view.findViewById(R.id.detail_close);
+        open.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (openSource(it)) {
+                    dialog.dismiss();
+                } else {
+                    Toast.makeText(MainActivity.this, "打不开这个应用", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        pin.setText(it.pinned ? "取消置顶" : "置顶");
+        pin.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                store.setPinnedByUser(it.id, !it.pinned);
+                refresh();
+                dialog.dismiss();
+            }
+        });
+        delete.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                store.delete(it.id);
+                refresh();
+                dialog.dismiss();
+            }
+        });
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        addPressAnimation(open);
+        addPressAnimation(pin);
+        addPressAnimation(delete);
+        addPressAnimation(close);
+        dialog.setContentView(view);
+        dialog.setCanceledOnTouchOutside(true);
+        final View contentRoot = findViewById(android.R.id.content);
+        if (Build.VERSION.SDK_INT >= 31) {
+            contentRoot.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                    dp(12), dp(12), android.graphics.Shader.TileMode.CLAMP));
+        }
+        detailDialog = dialog;
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    contentRoot.setRenderEffect(null);
+                }
+                detailDialog = null;
+            }
+        });
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.42f);
+            w.setWindowAnimations(R.style.GlassDialogAnim);
+            if (Build.VERSION.SDK_INT >= 31) {
+                w.setBackgroundBlurRadius(dp(24));
+            }
+        }
+        refresh();
+    }
+
+    private void showPinRulesDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView tip = new TextView(this);
+        tip.setText("标题、内容或 App 名包含关键词就置顶\n每行一个关键词");
+        tip.setTextSize(12f);
+        tip.setTextColor(getColor(R.color.muted));
+        tip.setPadding(0, 0, 0, dp(10));
+        box.addView(tip);
+        final EditText input = new EditText(this);
+        input.setText(PinRules.raw(this));
+        input.setTextSize(14f);
+        input.setTextColor(getColor(R.color.text));
+        input.setHintTextColor(getColor(R.color.placeholder));
+        input.setHint("每行一个关键词");
+        input.setBackgroundResource(R.drawable.bg_glass_16);
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMinLines(5);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        input.setLayoutParams(lp);
+        box.addView(input);
+        showGlassDialog("置顶规则", box, "取消", "保存", false, new Runnable() {
+            @Override
+            public void run() {
+                PinRules.save(MainActivity.this, input.getText().toString());
+                applyPinRules();
+                updateSettingsUi();
+                refresh();
+            }
+        });
+    }
+
+    private void applyPinRules() {
+        List<NotificationStore.Item> all = store.query(null, null, null);
+        for (NotificationStore.Item item : all) {
+            if (item.manualPinned) {
+                continue;
+            }
+            boolean match = PinRules.matches(this, item.title, item.text, item.label);
+            if (match != item.pinned) {
+                store.setAutoPinned(item.id, match);
+            }
+        }
+    }
+
+    private void confirmDelete(final NotificationStore.Item it) {
+        String msg = TextUtils.isEmpty(it.text) ? "（无内容）" : it.text;
+        TextView body = new TextView(this);
+        body.setText(msg);
+        body.setTextSize(14f);
+        body.setTextColor(getColor(R.color.snippet));
+        showGlassDialog("删除这条通知？", body, "取消", "删除", true, new Runnable() {
+            @Override
+            public void run() {
+                store.delete(it.id);
+                refresh();
+            }
+        });
+    }
+
+    private void confirmClear() {
+        TextView body = new TextView(this);
+        body.setText("删除后无法恢复");
+        body.setTextSize(14f);
+        body.setTextColor(getColor(R.color.snippet));
+        showGlassDialog("清空全部通知？", body, "取消", "清空", true, new Runnable() {
+            @Override
+            public void run() {
+                store.clear();
+                refresh();
+            }
+        });
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+}

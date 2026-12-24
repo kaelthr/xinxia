@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="text">#F5F7FF</color>
+    <color name="muted">#A0A8BE</color>
+    <color name="snippet">#C7CDDB</color>
+    <color name="placeholder">#B0B7CA</color>
+    <color name="accent">#9EC5FF</color>
+    <color name="chip_ink">#D7DCEB</color>
+    <color name="glass_active_text">#F1F6FF</color>
+    <color name="glass_action_text">#EAF3FF</color>
+    <color name="danger">#FF8A8A</color>
+    <color name="status_bg">#060812</color>
+    <color name="nav_bg">#0B0815</color>
+    <color name="divider">#16FFFFFF</color>
+    <color name="check_ink">#10121C</color>
+    <color name="toggle_off">#2B3448</color>
+    <color name="toggle_thumb">#F4F7FF</color>
+</resources>

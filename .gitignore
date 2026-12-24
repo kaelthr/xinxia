@@ -1,0 +1,19 @@
+# 本地构建与发布产物
+.build/
+发布/
+备份/
+签名/
+预览/
+设计预览/
+*.apk
+*.apk.idsig
+*.zip
+*.keystore
+
+# 工具与系统文件
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+__pycache__/

@@ -1,0 +1,435 @@
+package com.kaelthr.xinxia;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class NotificationStore extends SQLiteOpenHelper {
+    private static final String DB_NAME = "xinxia.db";
+    private static final int DB_VERSION = 10;
+    public static final String MANUAL_PKG = "__manual__";
+
+    public static class Item {
+        public long id;
+        public String pkg;
+        public String label;
+        public String title;
+        public String text;
+        public long postTime;
+        public String nkey;
+        public String category;
+        public boolean read;
+        public boolean pinned;
+        public boolean manualPinned;
+        public boolean todoDone;
+    }
+
+    public static class AppEntry {
+        public String pkg;
+        public String label;
+
+        public AppEntry(String pkg, String label) {
+            this.pkg = pkg;
+            this.label = label;
+        }
+    }
+
+    public NotificationStore(Context context) {
+        super(context, DB_NAME, null, DB_VERSION);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE notifications (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "pkg TEXT NOT NULL," +
+                "label TEXT," +
+                "title TEXT," +
+                "text TEXT," +
+                "post_time INTEGER NOT NULL," +
+                "nkey TEXT," +
+                "is_read INTEGER NOT NULL DEFAULT 0," +
+                "category TEXT NOT NULL DEFAULT ''," +
+                "pinned INTEGER NOT NULL DEFAULT 0," +
+                "manual_pinned INTEGER NOT NULL DEFAULT 0," +
+                "todo_done INTEGER NOT NULL DEFAULT 0," +
+                "action_needed INTEGER NOT NULL DEFAULT 0," +
+                "todo_cleared INTEGER NOT NULL DEFAULT 0," +
+                "read_time INTEGER NOT NULL DEFAULT 0," +
+                "todo_done_time INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX idx_notif_time ON notifications(post_time)");
+        db.execSQL("CREATE INDEX idx_notif_key ON notifications(nkey)");
+        db.execSQL("CREATE INDEX idx_notif_pkg ON notifications(pkg)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 3) {
+            backfillCategories(db);
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN manual_pinned INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN todo_done INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN action_needed INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 8) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN todo_cleared INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 9) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN read_time INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("UPDATE notifications SET read_time=post_time WHERE is_read=1");
+        }
+        if (oldVersion < 10) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN todo_done_time INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("UPDATE notifications SET todo_done_time=post_time WHERE todo_done=1");
+        }
+    }
+
+    private void backfillCategories(SQLiteDatabase db) {
+        List<long[]> ids = new ArrayList<>();
+        List<String> titles = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        Cursor c = db.query("notifications", new String[]{"_id", "title", "text"},
+                "category='' OR category IS NULL", null, null, null, null);
+        try {
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                String title = c.isNull(1) ? "" : c.getString(1);
+                String text = c.isNull(2) ? "" : c.getString(2);
+                ids.add(new long[]{id});
+                titles.add(title);
+                texts.add(text);
+            }
+        } finally {
+            c.close();
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            ContentValues cv = new ContentValues();
+            cv.put("category", CategoryClassifier.classify(titles.get(i), texts.get(i)));
+            db.update("notifications", cv, "_id=?", new String[]{String.valueOf(ids.get(i)[0])});
+        }
+    }
+
+    public long save(String pkg, String label, String title, String text, long time, String key,
+                     String category, boolean pinned, boolean actionNeeded) {
+        SQLiteDatabase db = getWritableDatabase();
+        if (key == null || key.trim().isEmpty()) {
+            key = pkg + "|" + title + "|" + text;
+        }
+        Cursor c = db.query("notifications",
+                new String[]{"_id", "title", "text", "category", "pinned", "manual_pinned"},
+                "nkey=?", new String[]{key}, null, null, "post_time DESC", "1");
+        try {
+            if (c.moveToFirst()) {
+                long id = c.getLong(0);
+                String oldTitle = c.isNull(1) ? "" : c.getString(1);
+                String oldText = c.isNull(2) ? "" : c.getString(2);
+                String oldCategory = c.isNull(3) ? "" : c.getString(3);
+                boolean oldManual = c.getInt(5) != 0;
+                boolean changed = !equal(oldTitle, title) || !equal(oldText, text);
+                ContentValues cv = new ContentValues();
+                cv.put("label", label);
+                cv.put("title", title);
+                cv.put("text", text);
+                cv.put("post_time", time);
+                if (changed || oldCategory.isEmpty()) {
+                    cv.put("category", category);
+                }
+                if (changed) {
+                    cv.put("action_needed", actionNeeded ? 1 : 0);
+                }
+                if (changed && !oldManual) {
+                    cv.put("pinned", pinned ? 1 : 0);
+                }
+                if (changed) {
+                    cv.put("is_read", 0);
+                    cv.put("read_time", 0);
+                    cv.put("todo_cleared", 0);
+                }
+                db.update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+                return id;
+            }
+        } finally {
+            c.close();
+        }
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", pkg);
+        cv.put("label", label);
+        cv.put("title", title);
+        cv.put("text", text);
+        cv.put("post_time", time);
+        cv.put("nkey", key);
+        cv.put("category", category);
+        cv.put("is_read", 0);
+        cv.put("pinned", pinned ? 1 : 0);
+        cv.put("manual_pinned", 0);
+        cv.put("action_needed", actionNeeded ? 1 : 0);
+        cv.put("todo_cleared", 0);
+        return db.insert("notifications", null, cv);
+    }
+
+    private static boolean equal(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    public List<Item> query(String pkg, String search, String category) {
+        List<Item> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        StringBuilder where = new StringBuilder("1=1");
+        List<String> args = new ArrayList<>();
+        where.append(" AND pkg!=?");
+        args.add(MANUAL_PKG);
+        if (pkg != null && !pkg.isEmpty()) {
+            where.append(" AND pkg=?");
+            args.add(pkg);
+        }
+        if (category != null && !category.isEmpty()) {
+            where.append(" AND category=?");
+            args.add(category);
+        }
+        if (search != null && !search.trim().isEmpty()) {
+            String like = "%" + search.trim() + "%";
+            where.append(" AND (title LIKE ? OR text LIKE ? OR label LIKE ? OR pkg LIKE ? OR category LIKE ?)");
+            args.add(like);
+            args.add(like);
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        Cursor c = db.query("notifications",
+                new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done"},
+                where.toString(), args.toArray(new String[0]), null, null, "pinned DESC, post_time DESC");
+        try {
+            while (c.moveToNext()) {
+                Item it = new Item();
+                it.id = c.getLong(0);
+                it.pkg = c.getString(1);
+                it.label = c.getString(2);
+                it.title = c.getString(3);
+                it.text = c.getString(4);
+                it.postTime = c.getLong(5);
+                it.nkey = c.getString(6);
+                it.read = c.getInt(7) != 0;
+                it.category = c.getString(8);
+                it.pinned = c.getInt(9) != 0;
+                it.manualPinned = c.getInt(10) != 0;
+                it.todoDone = c.getInt(11) != 0;
+                out.add(it);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public int unreadCount() {
+        return scalar("SELECT COUNT(*) FROM notifications WHERE is_read=0 AND pkg!=?",
+                new String[]{MANUAL_PKG});
+    }
+
+    public int totalCount() {
+        return scalar("SELECT COUNT(*) FROM notifications WHERE pkg!=?",
+                new String[]{MANUAL_PKG});
+    }
+
+    public int countSince(long t) {
+        return scalar("SELECT COUNT(*) FROM notifications WHERE post_time>? AND pkg!=?",
+                new String[]{String.valueOf(t), MANUAL_PKG});
+    }
+
+    private int scalar(String sql, String[] args) {
+        Cursor c = getReadableDatabase().rawQuery(sql, args);
+        try {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        } finally {
+            c.close();
+        }
+    }
+
+    public void markAllRead() {
+        ContentValues cv = new ContentValues();
+        cv.put("is_read", 1);
+        cv.put("read_time", System.currentTimeMillis());
+        getWritableDatabase().update("notifications", cv, "is_read=0", null);
+    }
+
+    public void markRead(long id) {
+        ContentValues cv = new ContentValues();
+        cv.put("is_read", 1);
+        cv.put("read_time", System.currentTimeMillis());
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public int cleanupOldNotifications() {
+        long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        String where = "pkg!=? AND is_read=1 AND read_time>0 AND read_time<?"
+                + " AND pinned=0 AND NOT (action_needed=1 AND todo_cleared=0)";
+        return getWritableDatabase().delete("notifications", where,
+                new String[]{MANUAL_PKG, String.valueOf(cutoff)});
+    }
+
+    public void updateCategory(long id, String category) {
+        ContentValues cv = new ContentValues();
+        cv.put("category", category);
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void setPinnedByUser(long id, boolean pinned) {
+        ContentValues cv = new ContentValues();
+        cv.put("pinned", pinned ? 1 : 0);
+        cv.put("manual_pinned", 1);
+        if (pinned) {
+            cv.put("todo_cleared", 0);
+        }
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void setAutoPinned(long id, boolean pinned) {
+        ContentValues cv = new ContentValues();
+        cv.put("pinned", pinned ? 1 : 0);
+        cv.put("manual_pinned", 0);
+        if (pinned) {
+            cv.put("todo_cleared", 0);
+        }
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void setTodoDone(long id, boolean done) {
+        ContentValues cv = new ContentValues();
+        cv.put("todo_done", done ? 1 : 0);
+        cv.put("todo_done_time", done ? System.currentTimeMillis() : 0);
+        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void cleanupCompletedTodos() {
+        long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        getWritableDatabase().delete("notifications",
+                "todo_done=1 AND todo_done_time>0 AND todo_done_time<?",
+                new String[]{String.valueOf(cutoff)});
+    }
+
+    public void recomputeActionNeeded() {
+        SQLiteDatabase db = getWritableDatabase();
+        List<long[]> ids = new ArrayList<>();
+        List<String> pkgs = new ArrayList<>();
+        List<String> titles = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        List<Integer> flags = new ArrayList<>();
+        Cursor c = db.query("notifications", new String[]{"_id", "pkg", "title", "text", "action_needed"},
+                null, null, null, null, null);
+        try {
+            while (c.moveToNext()) {
+                ids.add(new long[]{c.getLong(0)});
+                pkgs.add(c.isNull(1) ? "" : c.getString(1));
+                titles.add(c.isNull(2) ? "" : c.getString(2));
+                texts.add(c.isNull(3) ? "" : c.getString(3));
+                flags.add(c.getInt(4));
+            }
+        } finally {
+            c.close();
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            if (MANUAL_PKG.equals(pkgs.get(i))) {
+                continue;
+            }
+            int needed = TodoClassifier.needsAction(titles.get(i), texts.get(i)) ? 1 : 0;
+            if (needed != flags.get(i)) {
+                ContentValues cv = new ContentValues();
+                cv.put("action_needed", needed);
+                db.update("notifications", cv, "_id=?", new String[]{String.valueOf(ids.get(i)[0])});
+            }
+        }
+    }
+
+    public List<Item> queryTodo() {
+        List<Item> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("notifications",
+                new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done"},
+                "(pinned=1 OR action_needed=1) AND todo_cleared=0", null, null, null, "todo_done ASC, post_time DESC");
+        try {
+            while (c.moveToNext()) {
+                Item it = new Item();
+                it.id = c.getLong(0);
+                it.pkg = c.getString(1);
+                it.label = c.getString(2);
+                it.title = c.getString(3);
+                it.text = c.getString(4);
+                it.postTime = c.getLong(5);
+                it.nkey = c.getString(6);
+                it.read = c.getInt(7) != 0;
+                it.category = c.getString(8);
+                it.pinned = c.getInt(9) != 0;
+                it.manualPinned = c.getInt(10) != 0;
+                it.todoDone = c.getInt(11) != 0;
+                out.add(it);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public void delete(long id) {
+        getWritableDatabase().delete("notifications", "_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public void clear() {
+        getWritableDatabase().delete("notifications", null, null);
+    }
+
+    public void clearCompletedTodos() {
+        ContentValues cv = new ContentValues();
+        cv.put("todo_cleared", 1);
+        cv.put("todo_done", 0);
+        getWritableDatabase().update("notifications", cv, "todo_done=1", null);
+    }
+
+    public long addManualTodo(String title, String text, String category) {
+        long now = System.currentTimeMillis();
+        ContentValues cv = new ContentValues();
+        cv.put("pkg", MANUAL_PKG);
+        cv.put("label", "手动");
+        cv.put("title", title);
+        cv.put("text", text == null ? "" : text);
+        cv.put("post_time", now);
+        cv.put("nkey", "manual|" + now + "|" + System.nanoTime());
+        cv.put("is_read", 1);
+        cv.put("category", category == null ? "" : category);
+        cv.put("pinned", 0);
+        cv.put("manual_pinned", 0);
+        cv.put("todo_done", 0);
+        cv.put("action_needed", 1);
+        cv.put("todo_cleared", 0);
+        return getWritableDatabase().insert("notifications", null, cv);
+    }
+
+    public List<AppEntry> apps() {
+        List<AppEntry> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT pkg, COALESCE(MAX(label), pkg) AS label FROM notifications WHERE pkg!=? GROUP BY pkg ORDER BY label COLLATE NOCASE",
+                new String[]{MANUAL_PKG});
+        try {
+            while (c.moveToNext()) {
+                out.add(new AppEntry(c.getString(0), c.getString(1)));
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+}
