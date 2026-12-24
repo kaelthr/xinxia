@@ -140,29 +140,22 @@ public class NotificationStore extends SQLiteOpenHelper {
                 String oldTitle = c.isNull(1) ? "" : c.getString(1);
                 String oldText = c.isNull(2) ? "" : c.getString(2);
                 String oldCategory = c.isNull(3) ? "" : c.getString(3);
-                boolean oldManual = c.getInt(5) != 0;
                 boolean changed = !equal(oldTitle, title) || !equal(oldText, text);
-                ContentValues cv = new ContentValues();
-                cv.put("label", label);
-                cv.put("title", title);
-                cv.put("text", text);
-                cv.put("post_time", time);
-                if (changed || oldCategory.isEmpty()) {
-                    cv.put("category", category);
+                if (!changed) {
+                    // 同一条通知被系统重复投递时只刷新时间，避免重复归档
+                    ContentValues cv = new ContentValues();
+                    cv.put("label", label);
+                    cv.put("title", title);
+                    cv.put("text", text);
+                    cv.put("post_time", time);
+                    if (oldCategory.isEmpty()) {
+                        cv.put("category", category);
+                    }
+                    db.update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+                    return id;
                 }
-                if (changed) {
-                    cv.put("action_needed", actionNeeded ? 1 : 0);
-                }
-                if (changed && !oldManual) {
-                    cv.put("pinned", pinned ? 1 : 0);
-                }
-                if (changed) {
-                    cv.put("is_read", 0);
-                    cv.put("read_time", 0);
-                    cv.put("todo_cleared", 0);
-                }
-                db.update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
-                return id;
+                // 同一个 key 但内容变了：说明是同一会话的新消息，追加新记录，
+                // 不能覆盖旧记录，否则会看不到前几天的消息
             }
         } finally {
             c.close();
