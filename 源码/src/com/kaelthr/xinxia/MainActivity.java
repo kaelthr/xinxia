@@ -13,7 +13,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -900,16 +899,6 @@ public class MainActivity extends Activity {
                 action.run();
             }
         });
-
-        View accent = new View(this);
-        GradientDrawable accentBg = new GradientDrawable();
-        accentBg.setShape(GradientDrawable.RECTANGLE);
-        accentBg.setCornerRadius(dp(3));
-        accentBg.setColor(color);
-        accent.setBackground(accentBg);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(5), dp(34));
-        alp.rightMargin = dp(14);
-        card.addView(accent, alp);
 
         LinearLayout textBox = new LinearLayout(this);
         textBox.setOrientation(LinearLayout.VERTICAL);
