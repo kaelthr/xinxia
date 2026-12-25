@@ -13,6 +13,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -105,6 +106,10 @@ public class MainActivity extends Activity {
     private TextView trashStatus;
     private TextView trashKeepStatus;
     private TextView autoTodoStatus;
+    private TextView settingsSummaryNotify;
+    private TextView settingsSummaryAi;
+    private TextView settingsSummaryData;
+    private TextView settingsSummaryTheme;
     private TextView btnUnread;
     private TextView btnPinned;
     private ImageView btnFilter;
@@ -581,6 +586,7 @@ public class MainActivity extends Activity {
                 confirmClear();
             }
         });
+        buildSettingsSummary();
 
         search.addTextChangedListener(new TextWatcher() {
             @Override
@@ -781,6 +787,397 @@ public class MainActivity extends Activity {
             int count = SpamFilter.filteredCount(this);
             spamFilterStatus.setText(kw == 0 ? "未设置" : kw + " 条关键词 · 已过滤 " + count + " 条");
         }
+        updateSettingsSummary();
+    }
+
+    private void buildSettingsSummary() {
+        ScrollView scroll = findViewById(R.id.page_settings);
+        if (scroll == null || scroll.getChildCount() == 0) {
+            return;
+        }
+        View first = scroll.getChildAt(0);
+        if (!(first instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout legacy = (LinearLayout) first;
+        for (int i = 0; i < legacy.getChildCount(); i++) {
+            legacy.getChildAt(i).setVisibility(View.GONE);
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("设置");
+        title.setTextSize(36f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(getColor(R.color.text));
+        title.setLetterSpacing(-0.03f);
+        title.setPadding(0, dp(8), 0, 0);
+        box.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("通知、自动化与数据，按需进入");
+        subtitle.setTextSize(12.5f);
+        subtitle.setTextColor(getColor(R.color.muted));
+        subtitle.setPadding(0, dp(6), 0, dp(4));
+        box.addView(subtitle);
+
+        settingsSummaryNotify = addSettingsSummaryCard(box, "通", "通知与后台", "",
+                Color.parseColor("#3F79F6"), Color.parseColor("#EAF1FF"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showNotifySettingsPage();
+                    }
+                });
+        settingsSummaryAi = addSettingsSummaryCard(box, "AI", "AI 自动化", "",
+                Color.parseColor("#7C66EB"), Color.parseColor("#F0ECFF"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showAiSettingsPage();
+                    }
+                });
+        settingsSummaryData = addSettingsSummaryCard(box, "数", "数据与清理", "",
+                Color.parseColor("#20A57C"), Color.parseColor("#E8F8F1"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showDataSettingsPage();
+                    }
+                });
+        settingsSummaryTheme = addSettingsSummaryCard(box, "外", "外观", "",
+                Color.parseColor("#E08B3E"), Color.parseColor("#FFF2E4"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showAppearanceSettingsPage();
+                    }
+                });
+        addSettingsSummaryCard(box, "i", "关于信匣", appVersionName() + " · 本地通知归档",
+                Color.parseColor("#64748B"), Color.parseColor("#EEF2F7"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showAboutDialog();
+                    }
+                });
+
+        TextView note = new TextView(this);
+        note.setText("通知记录只保存在本机；AI 功能按需联网");
+        note.setTextSize(11f);
+        note.setTextColor(getColor(R.color.muted));
+        note.setPadding(0, dp(18), 0, dp(4));
+        box.addView(note);
+
+        legacy.addView(box, 0, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        updateSettingsSummary();
+    }
+
+    private TextView addSettingsSummaryCard(LinearLayout parent, String badge, String title,
+                                             String summary, int color, int paleColor,
+                                             final Runnable action) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_card);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setPadding(dp(14), dp(14), dp(12), dp(14));
+        card.setElevation(dp(1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(12);
+        card.setLayoutParams(clp);
+        addPressAnimation(card);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                action.run();
+            }
+        });
+
+        TextView badgeView = new TextView(this);
+        badgeView.setText(badge);
+        badgeView.setTextSize(badge.length() > 1 ? 13f : 16f);
+        badgeView.setTypeface(null, Typeface.BOLD);
+        badgeView.setTextColor(color);
+        badgeView.setGravity(Gravity.CENTER);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(paleColor);
+        badgeView.setBackground(badgeBg);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        blp.rightMargin = dp(14);
+        card.addView(badgeView, blp);
+
+        LinearLayout textBox = new LinearLayout(this);
+        textBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(textBox, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextSize(15.5f);
+        titleView.setTypeface(null, Typeface.BOLD);
+        titleView.setTextColor(getColor(R.color.text));
+        textBox.addView(titleView);
+
+        TextView summaryView = new TextView(this);
+        summaryView.setText(summary);
+        summaryView.setTextSize(12.5f);
+        summaryView.setTextColor(getColor(R.color.muted));
+        summaryView.setPadding(0, dp(3), 0, 0);
+        textBox.addView(summaryView);
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextSize(22f);
+        arrow.setTextColor(getColor(R.color.muted));
+        arrow.setPadding(dp(8), 0, 0, 0);
+        card.addView(arrow);
+
+        parent.addView(card);
+        return summaryView;
+    }
+
+    private void updateSettingsSummary() {
+        if (settingsSummaryNotify != null) {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            settingsSummaryNotify.setText((isAccessEnabled() ? "通知已开启" : "通知未开启")
+                    + " · " + (ignoring ? "后台已允许" : "后台待设置"));
+        }
+        if (settingsSummaryAi != null) {
+            boolean configured = AiClient.isConfigured(this);
+            boolean auto = prefs.getBoolean("ai_todo_auto", false);
+            settingsSummaryAi.setText((configured ? "AI 已配置" : "AI 未配置")
+                    + " · " + (auto ? "自动待办开" : "自动待办关"));
+        }
+        if (settingsSummaryData != null) {
+            settingsSummaryData.setText("回收站 " + store.trashCount()
+                    + " 条 · 自动清理 " + CleanupRules.label(this));
+        }
+        if (settingsSummaryTheme != null) {
+            String mode = ThemePrefs.mode(this);
+            settingsSummaryTheme.setText(ThemePrefs.SYSTEM.equals(mode) ? "跟随系统"
+                    : (ThemePrefs.DARK.equals(mode) ? "黑暗" : "明亮"));
+        }
+    }
+
+    private String appVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.1.5";
+        }
+    }
+
+    private void showNotifySettingsPage() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = settingsPageBox("权限、过滤与后台");
+        final Set<String> excluded = prefs.getStringSet("excluded", Collections.<String>emptySet());
+        int pinCount = PinRules.keywords(this).size();
+        int spamCount = SpamFilter.keywords(this).size();
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        final boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        addSettingsPageRow(box, holder, "通知使用权",
+                isAccessEnabled() ? "已开启" : "未开启", new Runnable() {
+                    @Override
+                    public void run() {
+                        openAccessSettings();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "记录范围",
+                excluded.isEmpty() ? "全部 App" : "已排除 " + excluded.size() + " 个 App",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showExcludeDialog();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "置顶规则",
+                pinCount == 0 ? "未设置" : pinCount + " 条关键词", new Runnable() {
+                    @Override
+                    public void run() {
+                        showPinRulesDialog();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "垃圾消息过滤",
+                spamCount == 0 ? "未设置" : spamCount + " 条关键词", new Runnable() {
+                    @Override
+                    public void run() {
+                        showSpamFilterDialog();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "电池优化",
+                ignoring ? "已允许" : "未设置", new Runnable() {
+                    @Override
+                    public void run() {
+                        openBatterySettings();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "后台运行 / 自启动", "打开应用信息设置", new Runnable() {
+            @Override
+            public void run() {
+                openBackgroundSettings();
+            }
+        }, false);
+        showSettingsSubpage("通知与后台", box, holder);
+    }
+
+    private void showAiSettingsPage() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = settingsPageBox("选择哪些 AI 功能参与");
+        final boolean configured = AiClient.isConfigured(this);
+        final boolean auto = prefs.getBoolean("ai_todo_auto", false);
+        addSettingsPageRow(box, holder, "AI 设置",
+                configured ? "已配置" : "未配置", new Runnable() {
+                    @Override
+                    public void run() {
+                        showAiSettingsDialog();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "AI 自动待办",
+                auto ? "已开启 · 会消耗 token" : "关闭 · 会消耗 token", new Runnable() {
+                    @Override
+                    public void run() {
+                        showAutoTodoDialog();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "AI 整理分类", "重新整理全部通知", new Runnable() {
+            @Override
+            public void run() {
+                showAiClassify();
+            }
+        }, false);
+        showSettingsSubpage("AI 自动化", box, holder);
+    }
+
+    private void showDataSettingsPage() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = settingsPageBox("回收站与清理规则");
+        int trashCount = store.trashCount();
+        addSettingsPageRow(box, holder, "回收站",
+                trashCount == 0 ? "空" : trashCount + " 条 · 保留 " + TrashRules.label(this),
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showTrashDialog();
+                    }
+                }, false);
+        addSettingsPageRow(box, holder, "回收站保留时长", TrashRules.label(this), new Runnable() {
+            @Override
+            public void run() {
+                showTrashKeepDialog();
+            }
+        }, false);
+        addSettingsPageRow(box, holder, "自动清理时长", CleanupRules.label(this), new Runnable() {
+            @Override
+            public void run() {
+                showCleanupDialog();
+            }
+        }, false);
+        addSettingsPageRow(box, holder, "清空全部通知", "会移到回收站，可恢复", new Runnable() {
+            @Override
+            public void run() {
+                confirmClear();
+            }
+        }, true);
+        showSettingsSubpage("数据与清理", box, holder);
+    }
+
+    private void showAppearanceSettingsPage() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = settingsPageBox("界面外观");
+        String mode = ThemePrefs.mode(this);
+        addSettingsPageRow(box, holder, "主题",
+                ThemePrefs.SYSTEM.equals(mode) ? "跟随系统"
+                        : (ThemePrefs.DARK.equals(mode) ? "黑暗" : "明亮"),
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showThemeDialog();
+                    }
+                }, false);
+        showSettingsSubpage("外观", box, holder);
+    }
+
+    private void showAboutDialog() {
+        TextView body = new TextView(this);
+        body.setText("信匣 " + appVersionName() + "\n\n把错过的通知，收成可回看的消息匣。\n\n通知记录只保存在本机；AI 功能按需联网。");
+        body.setTextSize(14f);
+        body.setTextColor(getColor(R.color.snippet));
+        body.setLineSpacing(dp(4), 1f);
+        body.setPadding(dp(2), dp(2), dp(2), dp(4));
+        showGlassDialog("关于信匣", body, "关闭", null, false, null);
+    }
+
+    private LinearLayout settingsPageBox(String subtitle) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView tip = new TextView(this);
+        tip.setText(subtitle);
+        tip.setTextSize(12f);
+        tip.setTextColor(getColor(R.color.muted));
+        tip.setPadding(0, 0, 0, dp(10));
+        box.addView(tip);
+        return box;
+    }
+
+    private void addSettingsPageRow(LinearLayout parent, final Dialog[] holder,
+                                    String title, String summary,
+                                    final Runnable action, boolean danger) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_glass_16);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setPadding(dp(14), dp(11), dp(12), dp(11));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(8);
+        row.setLayoutParams(rlp);
+        addPressAnimation(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                action.run();
+            }
+        });
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        row.addView(left, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextSize(14f);
+        titleView.setTextColor(getColor(danger ? R.color.danger : R.color.text));
+        left.addView(titleView);
+        TextView summaryView = new TextView(this);
+        summaryView.setText(summary);
+        summaryView.setTextSize(12f);
+        summaryView.setTextColor(getColor(R.color.muted));
+        summaryView.setPadding(0, dp(3), 0, 0);
+        left.addView(summaryView);
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextSize(20f);
+        arrow.setTextColor(getColor(R.color.muted));
+        row.addView(arrow);
+        parent.addView(row);
+    }
+
+    private void showSettingsSubpage(String title, LinearLayout box, final Dialog[] holder) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        scroll.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        holder[0] = showGlassDialog(title, scroll, "关闭", null, false, null);
     }
 
     private void showSpamFilterDialog() {
