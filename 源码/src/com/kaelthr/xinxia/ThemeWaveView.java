@@ -158,10 +158,11 @@ public class ThemeWaveView extends FrameLayout {
             float[] edge = computeEdge((int) w, (int) h);
             region.reset();
             if (!edgeBand) {
+                float half = h * EDGE_BAND_FACTOR;
                 region.moveTo(0f, h);
-                region.lineTo(0f, edge[0]);
+                region.lineTo(0f, edge[0] + half);
                 for (int i = 1; i <= SAMPLES; i++) {
-                    region.lineTo(w * i / SAMPLES, edge[i]);
+                    region.lineTo(w * i / SAMPLES, edge[i] + half);
                 }
                 region.lineTo(w, h);
             } else {
