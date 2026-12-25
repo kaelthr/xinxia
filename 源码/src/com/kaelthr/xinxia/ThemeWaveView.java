@@ -53,7 +53,7 @@ public class ThemeWaveView extends View {
         oldPaint.setStyle(Paint.Style.FILL);
         bitmapPaint.setStyle(Paint.Style.FILL);
         if (Build.VERSION.SDK_INT >= 31) {
-            float radius = 72f * getResources().getDisplayMetrics().density;
+            float radius = 52f * getResources().getDisplayMetrics().density;
             setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
         }
     }
