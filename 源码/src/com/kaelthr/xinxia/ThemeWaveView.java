@@ -19,7 +19,7 @@ import android.view.animation.AccelerateDecelerateInterpolator;
  * top-left to the bottom-right. No slices, no reveal line, no blur.
  */
 public class ThemeWaveView extends View {
-    public static final long DURATION = 1500L;
+    public static final long DURATION = 2000L;
     private static final int MESH = 4;
     private static final float GRADIENT_BAND = 0.90f;
 
