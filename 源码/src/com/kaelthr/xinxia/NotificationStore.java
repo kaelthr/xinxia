@@ -715,6 +715,28 @@ public class NotificationStore extends SQLiteOpenHelper {
         getWritableDatabase().delete("notifications", "deleted=1", null);
     }
 
+    public int purgeTrashSelected(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        SQLiteDatabase db = getWritableDatabase();
+        int deleted = 0;
+        db.beginTransaction();
+        try {
+            for (Long id : ids) {
+                if (id == null) {
+                    continue;
+                }
+                deleted += db.delete("notifications", "deleted=1 AND _id=?",
+                        new String[]{String.valueOf(id)});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return deleted;
+    }
+
     public int purgeExpiredTrash() {
         return purgeExpiredTrash(7);
     }

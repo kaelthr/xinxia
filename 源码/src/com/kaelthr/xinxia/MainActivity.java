@@ -2835,9 +2835,29 @@ public class MainActivity extends Activity {
                 refresh();
             }
         });
+        final TextView deleteSelected = new TextView(this);
+        deleteSelected.setText("删除选中 (0)");
+        deleteSelected.setTextSize(13f);
+        deleteSelected.setTextColor(getColor(R.color.danger));
+        deleteSelected.setGravity(Gravity.CENTER);
+        deleteSelected.setPadding(dp(8), dp(8), dp(8), dp(12));
+        deleteSelected.setAlpha(0.4f);
+        deleteSelected.setClickable(true);
+        deleteSelected.setFocusable(true);
+        deleteSelected.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (selected.isEmpty()) {
+                    return;
+                }
+                confirmDeleteSelectedTrash(new ArrayList<>(selected), holder);
+            }
+        });
         actions.addView(restoreAll, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         actions.addView(restoreSelected, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        actions.addView(deleteSelected, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(actions);
         SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
@@ -2900,7 +2920,9 @@ public class MainActivity extends Activity {
                         check.setImageResource(R.drawable.ic_todo_on);
                     }
                     restoreSelected.setText("恢复选中 (" + selected.size() + ")");
+                    deleteSelected.setText("删除选中 (" + selected.size() + ")");
                     restoreSelected.setAlpha(selected.isEmpty() ? 0.4f : 1f);
+                    deleteSelected.setAlpha(selected.isEmpty() ? 0.4f : 1f);
                 }
             });
             box.addView(row);
@@ -2916,6 +2938,27 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 confirmClearTrash();
+            }
+        });
+    }
+
+    private void confirmDeleteSelectedTrash(final List<Long> ids, final Dialog[] trashHolder) {
+        int count = ids == null ? 0 : ids.size();
+        if (count == 0) {
+            return;
+        }
+        TextView body = new TextView(this);
+        body.setText("选中的 " + count + " 条内容会被永久删除，无法恢复");
+        body.setTextSize(14f);
+        body.setTextColor(getColor(R.color.snippet));
+        showGlassDialog("删除选中的 " + count + " 条？", body, "取消", "永久删除", true, new Runnable() {
+            @Override
+            public void run() {
+                store.purgeTrashSelected(ids);
+                if (trashHolder != null && trashHolder[0] != null) {
+                    trashHolder[0].dismiss();
+                }
+                refresh();
             }
         });
     }
