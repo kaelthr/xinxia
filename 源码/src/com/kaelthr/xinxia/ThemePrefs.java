@@ -13,6 +13,7 @@ public class ThemePrefs {
     public static final String SYSTEM = "system";
     public static final String LIGHT = "light";
     public static final String DARK = "dark";
+    private static boolean appNightOverrideCleared = false;
 
     public static String mode(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -31,8 +32,7 @@ public class ThemePrefs {
         if (LIGHT.equals(m)) {
             return false;
         }
-        return (context.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return systemDark();
     }
 
     public static void saveMode(Context context, String mode) {
@@ -75,6 +75,14 @@ public class ThemePrefs {
     }
 
     public static Context wrap(Context base) {
+        if (Build.VERSION.SDK_INT >= 31 && !appNightOverrideCleared) {
+            UiModeManager um = (UiModeManager) base.getApplicationContext()
+                    .getSystemService(Context.UI_MODE_SERVICE);
+            if (um != null) {
+                um.setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO);
+            }
+            appNightOverrideCleared = true;
+        }
         Configuration cfg = new Configuration(base.getResources().getConfiguration());
         String m = mode(base);
         boolean dark;
@@ -83,11 +91,15 @@ public class ThemePrefs {
         } else if (LIGHT.equals(m)) {
             dark = false;
         } else {
-            dark = (cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    == Configuration.UI_MODE_NIGHT_YES;
+            dark = systemDark();
         }
         cfg.uiMode = (cfg.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
                 | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
         return base.createConfigurationContext(cfg);
+    }
+
+    private static boolean systemDark() {
+        return (Resources.getSystem().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 }
