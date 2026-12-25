@@ -28,7 +28,7 @@ import android.widget.FrameLayout;
 public class ThemeWaveView extends FrameLayout {
     public static final long DURATION = 1500L;
     private static final int SAMPLES = 48;
-    private static final float EDGE_BAND_FACTOR = 0.10f;
+    private static final float EDGE_BAND_FACTOR = 0.16f;
 
     private final Bitmap snapshot;
     private final LayerView sharpLayer;
@@ -48,7 +48,7 @@ public class ThemeWaveView extends FrameLayout {
         addView(sharpLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         addView(edgeLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         if (Build.VERSION.SDK_INT >= 31) {
-            float radius = 192f * getResources().getDisplayMetrics().density;
+            float radius = 224f * getResources().getDisplayMetrics().density;
             edgeLayer.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
         } else {
             edgeLayer.setVisibility(GONE);
