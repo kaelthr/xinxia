@@ -1446,7 +1446,7 @@ public class MainActivity extends Activity {
 
     private void showChangelogDialog() {
         showTextDocument("更新日志",
-                "1.1.5（当前本地版）\n"
+                "1.1.5\n"
                 + "· 设置页改为分类摘要卡片，细项进入二级页面\n"
                 + "· 通知与后台拆分为独立分类\n"
                 + "· 标准 MessagingStyle 多消息通知拆条并去重\n"
