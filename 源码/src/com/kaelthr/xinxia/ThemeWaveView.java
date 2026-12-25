@@ -6,38 +6,36 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.animation.AccelerateDecelerateInterpolator;
 
 /**
- * Theme transition overlay. The old screen snapshot is partitioned into
- * diagonal slices, each drawn with a slightly different alpha, producing a
- * full-screen gradient fade from top-left to bottom-right. There is no hard
- * reveal line and no blur; the new theme sits underneath.
+ * Theme transition overlay. The old screen snapshot is drawn as one hardware
+ * mesh whose vertex alpha forms a continuous diagonal gradient from the
+ * top-left to the bottom-right. No slices, no reveal line, no blur.
  */
 public class ThemeWaveView extends View {
     public static final long DURATION = 1500L;
-    private static final int SLICES = 48;
+    private static final int MESH = 8;
     private static final float GRADIENT_BAND = 0.90f;
 
     private final Bitmap snapshot;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Rect srcRect = new Rect();
-    private final Rect dstRect = new Rect();
+    private final float[] verts = new float[(MESH + 1) * (MESH + 1) * 2];
+    private final int[] colors = new int[(MESH + 1) * (MESH + 1)];
     private ValueAnimator animator;
     private float progress = 0f;
     private boolean started = false;
+    private float width = 1f;
+    private float height = 1f;
 
     public ThemeWaveView(Context context, boolean oldDark, Bitmap snapshot) {
         super(context);
         this.snapshot = snapshot;
-        if (snapshot != null) {
-            srcRect.set(0, 0, snapshot.getWidth(), snapshot.getHeight());
-        }
         setWillNotDraw(false);
         setClickable(false);
         setFocusable(false);
@@ -46,7 +44,16 @@ public class ThemeWaveView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        dstRect.set(0, 0, w, h);
+        width = Math.max(1, w);
+        height = Math.max(1, h);
+        int n = MESH + 1;
+        for (int y = 0; y <= MESH; y++) {
+            for (int x = 0; x <= MESH; x++) {
+                int i = y * n + x;
+                verts[i * 2] = width * x / MESH;
+                verts[i * 2 + 1] = height * y / MESH;
+            }
+        }
     }
 
     public void start() {
@@ -96,36 +103,26 @@ public class ThemeWaveView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float w = getWidth();
-        float h = getHeight();
-        if (w <= 0f || h <= 0f || snapshot == null || snapshot.isRecycled()) {
+        if (snapshot == null || snapshot.isRecycled()) {
             return;
         }
-        // Rotated y is proportional to the normalized diagonal coordinate.
-        double angle = -Math.atan2(h, w);
-        float diagonalMax = (float) (w * -Math.sin(angle) + h * Math.cos(angle));
         float front = -GRADIENT_BAND + progress * (1f + 2f * GRADIENT_BAND);
         float s0 = front - GRADIENT_BAND;
-        float big = w + h;
-        float sliceHeight = diagonalMax / SLICES;
-        int saveBase = canvas.save();
-        canvas.rotate((float) Math.toDegrees(angle));
-        for (int i = 0; i < SLICES; i++) {
-            float mid = (i + 0.5f) / SLICES;
-            float alpha = (mid - s0) / GRADIENT_BAND;
-            if (alpha <= 0f) {
-                continue;
+        int n = MESH + 1;
+        for (int y = 0; y < n; y++) {
+            float ny = y / (float) MESH;
+            for (int x = 0; x < n; x++) {
+                float nx = x / (float) MESH;
+                float t = (nx + ny) * 0.5f;
+                float alpha = (t - s0) / GRADIENT_BAND;
+                if (alpha < 0f) {
+                    alpha = 0f;
+                } else if (alpha > 1f) {
+                    alpha = 1f;
+                }
+                colors[y * n + x] = Color.argb(Math.round(alpha * 255f), 255, 255, 255);
             }
-            if (alpha > 1f) {
-                alpha = 1f;
-            }
-            int ySave = canvas.save();
-            canvas.clipRect(-big, i * sliceHeight, big, (i + 1) * sliceHeight);
-            canvas.rotate((float) -Math.toDegrees(angle));
-            paint.setAlpha(Math.round(alpha * 255f));
-            canvas.drawBitmap(snapshot, srcRect, dstRect, paint);
-            canvas.restoreToCount(ySave);
         }
-        canvas.restoreToCount(saveBase);
+        canvas.drawBitmapMesh(snapshot, MESH, MESH, verts, 0, colors, 0, paint);
     }
 }
