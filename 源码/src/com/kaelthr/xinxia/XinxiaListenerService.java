@@ -6,18 +6,27 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 public class XinxiaListenerService extends NotificationListenerService {
     public static final String ACTION_REFRESH = "com.kaelthr.xinxia.REFRESH";
     private static final String TAG = "Xinxia";
+
+    private static class MessagePart {
+        String body;
+        String sender;
+        long time;
+    }
 
     @Override
     public void onListenerConnected() {
@@ -75,35 +84,77 @@ public class XinxiaListenerService extends NotificationListenerService {
             if (text == null || text.length() == 0) {
                 text = extras.getCharSequence(Notification.EXTRA_SUB_TEXT);
             }
-            if ((title == null || title.length() == 0) && (text == null || text.length() == 0)) {
-                return;
-            }
             String label = appLabel(pkg);
             String titleText = toStr(title);
             String bodyText = toStr(text);
+            if (titleText.isEmpty()) {
+                titleText = toStr(extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
+            }
+            List<MessagePart> parts = collectMessageParts(n);
+            if (parts.size() > 1) {
+                String conversationTitle = toStr(extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
+                if (!conversationTitle.isEmpty()) {
+                    titleText = conversationTitle;
+                }
+            }
+            if (titleText.isEmpty()) {
+                titleText = label;
+            }
+            if (parts.size() <= 1) {
+                if (bodyText.isEmpty()) {
+                    return;
+                }
+                parts.clear();
+                MessagePart single = new MessagePart();
+                single.body = bodyText;
+                single.time = sbn.getPostTime();
+                single.sender = "";
+                parts.add(single);
+            }
             if (SpamFilter.isSpam(this, titleText, bodyText, label)) {
                 SpamFilter.recordFiltered(this);
                 return;
             }
-            String category = CategoryClassifier.classify(titleText, bodyText);
-            boolean pinned = PinRules.matches(this, titleText, bodyText, label);
-            boolean actionNeeded = TodoClassifier.needsAction(titleText, bodyText);
-            String key = sbn.getKey();
-            if (key == null || key.trim().isEmpty()) {
-                key = pkg + "|" + titleText + "|" + bodyText;
+            String baseKey = sbn.getKey();
+            if (baseKey == null || baseKey.trim().isEmpty()) {
+                baseKey = pkg + "|" + titleText + "|" + bodyText;
             }
-            long savedId;
+            boolean multi = parts.size() > 1;
+            boolean anySaved = false;
             NotificationStore store = new NotificationStore(this);
             try {
-                savedId = store.save(pkg, label, titleText, bodyText,
-                        sbn.getPostTime(), key, category, pinned, actionNeeded);
+                for (MessagePart part : parts) {
+                    String partBody = part.body == null ? "" : part.body.trim();
+                    if (partBody.isEmpty()) {
+                        continue;
+                    }
+                    if (part.sender != null && !part.sender.isEmpty()
+                            && !part.sender.equals(titleText)) {
+                        partBody = part.sender + "：" + partBody;
+                    }
+                    long partTime = part.time > 0 ? part.time : sbn.getPostTime();
+                    String partKey = multi
+                            ? baseKey + "|msg|" + partTime + "|" + (part.sender == null ? "" : part.sender)
+                            + "|" + Integer.toHexString(partBody.hashCode())
+                            : baseKey;
+                    String category = CategoryClassifier.classify(titleText, partBody);
+                    boolean pinned = PinRules.matches(this, titleText, partBody, label);
+                    boolean actionNeeded = TodoClassifier.needsAction(titleText, partBody);
+                    long savedId = store.save(pkg, label, titleText, partBody,
+                            partTime, partKey, category, pinned, actionNeeded);
+                    if (savedId > 0) {
+                        anySaved = true;
+                        NotificationLauncher.remember(partKey, n.contentIntent);
+                        if (!pinned && !actionNeeded) {
+                            maybeAutoTodo(this, savedId, pkg, label, titleText, partBody);
+                        }
+                    }
+                }
             } finally {
                 store.close();
             }
-            NotificationLauncher.remember(key, n.contentIntent);
-            sendBroadcast(new Intent(ACTION_REFRESH).setPackage(getPackageName()));
-            if (savedId > 0 && !pinned && !actionNeeded) {
-                maybeAutoTodo(this, savedId, pkg, label, titleText, bodyText);
+            if (anySaved) {
+                sendBroadcast(new Intent(ACTION_REFRESH).setPackage(getPackageName()));
             }
         } catch (Exception e) {
             Log.w(TAG, "onNotificationPosted failed", e);
@@ -194,6 +245,40 @@ public class XinxiaListenerService extends NotificationListenerService {
                 }
             }
         });
+    }
+
+    private static List<MessagePart> collectMessageParts(Notification n) {
+        List<MessagePart> out = new ArrayList<>();
+        try {
+            Bundle extras = n.extras;
+            if (extras == null) {
+                return out;
+            }
+            Parcelable[] raw = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (raw == null) {
+                return out;
+            }
+            List<Notification.MessagingStyle.Message> messages =
+                    Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw);
+            if (messages == null) {
+                return out;
+            }
+            for (Notification.MessagingStyle.Message message : messages) {
+                CharSequence text = message.getText();
+                if (text == null || text.toString().trim().isEmpty()) {
+                    continue;
+                }
+                MessagePart part = new MessagePart();
+                part.body = text.toString().trim();
+                part.time = message.getTimestamp();
+                CharSequence sender = message.getSender();
+                part.sender = sender == null ? "" : sender.toString().trim();
+                out.add(part);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "parse messaging style failed", e);
+        }
+        return out;
     }
 
     private static String toStr(CharSequence cs) {

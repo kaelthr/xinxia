@@ -32,6 +32,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -63,6 +64,12 @@ public class MainActivity extends Activity {
     private static final String TAG = "XinxiaUi";
     private static final int SUMMARY_BATCH = 40;
     private static final int SEARCH_BATCH = 80;
+    private static final int PAGE_SIZE = 100;
+
+    private int listLimit = PAGE_SIZE;
+    private String lastListKey = "";
+    private boolean hasMore = false;
+    private View loadMoreFooter;
 
     private NotificationStore store;
     private NotificationAdapter adapter;
@@ -246,8 +253,38 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        loadMoreFooter = new TextView(this);
+        ((TextView) loadMoreFooter).setText("加载更多");
+        ((TextView) loadMoreFooter).setGravity(Gravity.CENTER);
+        ((TextView) loadMoreFooter).setTextSize(13f);
+        ((TextView) loadMoreFooter).setTextColor(getColor(R.color.accent));
+        loadMoreFooter.setPadding(dp(12), dp(18), dp(12), dp(20));
+        loadMoreFooter.setVisibility(View.GONE);
+        loadMoreFooter.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadMore();
+            }
+        });
+        listView.addFooterView(loadMoreFooter, null, false);
         listView.setAdapter(adapter);
         listView.setEmptyView(empty);
+        listView.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int scrollState) {
+            }
+
+            @Override
+            public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+                if (!hasMore || selecting || adapter.getCount() == 0) {
+                    return;
+                }
+                if (view.getLastVisiblePosition() >= adapter.getCount() - 3
+                        && adapter.getCount() > view.getChildCount()) {
+                    loadMore();
+                }
+            }
+        });
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
@@ -1209,8 +1246,16 @@ public class MainActivity extends Activity {
 
     private void applyList() {
         String q = search.getText() == null ? "" : search.getText().toString();
+        String listKey = selectedPkg + "\u0000" + selectedCategory + "\u0000"
+                + onlyUnread + "\u0000" + onlyPinned + "\u0000" + q.trim() + "\u0000"
+                + (aiResultIds == null ? "" : aiResultIds.toString());
+        if (!listKey.equals(lastListKey)) {
+            lastListKey = listKey;
+            listLimit = PAGE_SIZE;
+        }
         List<NotificationStore.Item> raw;
-        if (aiResultIds != null) {
+        boolean aiMode = aiResultIds != null;
+        if (aiMode) {
             List<NotificationStore.Item> all = store.query(null, null, null);
             raw = new ArrayList<>();
             for (NotificationStore.Item item : all) {
@@ -1218,24 +1263,39 @@ public class MainActivity extends Activity {
                     raw.add(item);
                 }
             }
+            hasMore = false;
         } else {
-            raw = store.query(selectedPkg, q, selectedCategory);
+            raw = store.queryPage(selectedPkg, q, selectedCategory,
+                    onlyUnread, onlyPinned, listLimit + 1);
+            if (raw.size() > listLimit) {
+                raw.remove(raw.size() - 1);
+                hasMore = true;
+            } else {
+                hasMore = false;
+            }
         }
         List<NotificationStore.Item> items = new ArrayList<>();
         for (NotificationStore.Item item : raw) {
-            if (onlyUnread && item.read) {
-                continue;
-            }
-            if (onlyPinned && !item.pinned) {
-                continue;
+            if (aiMode) {
+                if (onlyUnread && item.read) {
+                    continue;
+                }
+                if (onlyPinned && !item.pinned) {
+                    continue;
+                }
             }
             items.add(item);
         }
-        if (aiResultIds == null) {
-            items = groupConversations(items);
+        if (!aiMode) {
+            Map<String, Integer> totals = store.countConversations(
+                    selectedPkg, q, selectedCategory, onlyUnread, onlyPinned);
+            items = groupConversations(items, totals);
         }
         adapter.setSearchQuery(q.trim());
         adapter.setItems(items);
+        if (loadMoreFooter != null) {
+            loadMoreFooter.setVisibility(hasMore ? View.VISIBLE : View.GONE);
+        }
         if (selecting) {
             Set<Long> visible = new HashSet<>();
             for (NotificationStore.Item item : items) {
@@ -1275,7 +1335,16 @@ public class MainActivity extends Activity {
         updateFilterUi();
     }
 
-    private List<NotificationStore.Item> groupConversations(List<NotificationStore.Item> items) {
+    private void loadMore() {
+        if (!hasMore) {
+            return;
+        }
+        listLimit += PAGE_SIZE;
+        applyList();
+    }
+
+    private List<NotificationStore.Item> groupConversations(List<NotificationStore.Item> items,
+                                                            Map<String, Integer> totals) {
         Map<String, List<NotificationStore.Item>> groups = new LinkedHashMap<>();
         for (NotificationStore.Item item : items) {
             String title = item.title == null ? "" : item.title;
@@ -1291,6 +1360,24 @@ public class MainActivity extends Activity {
                 new java.util.HashMap<>();
         for (Map.Entry<String, List<NotificationStore.Item>> entry : groups.entrySet()) {
             List<NotificationStore.Item> group = entry.getValue();
+            if (entry.getKey().equals(expandedGroupKey) && !group.isEmpty()) {
+                NotificationStore.Item sample = group.get(0);
+                String groupTitle = sample.title == null ? "" : sample.title;
+                List<NotificationStore.Item> full = store.queryPage(sample.pkg,
+                        search.getText() == null ? "" : search.getText().toString(),
+                        selectedCategory, onlyUnread, onlyPinned, 0);
+                List<NotificationStore.Item> matching = new ArrayList<>();
+                for (NotificationStore.Item item : full) {
+                    String itemTitle = item.title == null ? "" : item.title;
+                    if (itemTitle.equals(groupTitle)) {
+                        matching.add(item);
+                    }
+                }
+                if (!matching.isEmpty()) {
+                    group = matching;
+                    groups.put(entry.getKey(), group);
+                }
+            }
             NotificationStore.Item latest = group.get(0);
             boolean pinnedAny = false;
             NotificationStore.Item pinnedPreview = null;
@@ -1304,7 +1391,13 @@ public class MainActivity extends Activity {
                 }
             }
             NotificationStore.Item preview = pinnedPreview != null ? pinnedPreview : latest;
-            latest.groupCount = group.size();
+            Integer totalCount = totals == null ? null : totals.get(entry.getKey());
+            latest.groupCount = totalCount == null ? group.size() : Math.max(group.size(), totalCount);
+            long[] memberIds = new long[group.size()];
+            for (int i = 0; i < group.size(); i++) {
+                memberIds[i] = group.get(i).id;
+            }
+            latest.groupMemberIds = memberIds;
             latest.groupPinned = pinnedAny;
             latest.groupPreviewText = preview.text;
             latest.groupPreviewCategory = preview.category;
@@ -3560,7 +3653,6 @@ public class MainActivity extends Activity {
         } else {
             selectedIds.add(id);
         }
-        applyList();
         updateSelectionUi();
     }
 
@@ -3583,7 +3675,6 @@ public class MainActivity extends Activity {
                 selectedIds.add(member.id);
             }
         }
-        applyList();
         updateSelectionUi();
     }
 

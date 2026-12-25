@@ -120,8 +120,22 @@ public class NotificationAdapter extends BaseAdapter {
         View v = convertView != null ? convertView : inflater.inflate(R.layout.item_notification, parent, false);
         NotificationStore.Item it = items.get(position);
         boolean groupHeader = !it.child && it.groupCount > 1;
+        boolean groupAllSelected = false;
+        if (groupHeader) {
+            if (it.groupMemberIds != null && it.groupMemberIds.length > 0) {
+                groupAllSelected = true;
+                for (long memberId : it.groupMemberIds) {
+                    if (!selectedIds.contains(memberId)) {
+                        groupAllSelected = false;
+                        break;
+                    }
+                }
+            } else {
+                groupAllSelected = it.groupAllSelected;
+            }
+        }
         boolean selected = selectionMode
-                && (groupHeader ? it.groupAllSelected : selectedIds.contains(it.id));
+                && (groupHeader ? groupAllSelected : selectedIds.contains(it.id));
         if (selectionMode) {
             v.setBackgroundResource(selected ? R.drawable.bg_card_unread : R.drawable.bg_card);
         } else {
@@ -138,7 +152,7 @@ public class NotificationAdapter extends BaseAdapter {
 
         if (selectionMode && groupHeader) {
             selectAll.setVisibility(View.VISIBLE);
-            selectAll.setImageResource(it.groupAllSelected
+            selectAll.setImageResource(groupAllSelected
                     ? R.drawable.ic_todo_on : R.drawable.ic_todo_off);
             selectAll.setOnTouchListener(new View.OnTouchListener() {
                 @Override

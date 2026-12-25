@@ -7,11 +7,13 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class NotificationStore extends SQLiteOpenHelper {
     private static final String DB_NAME = "xinxia.db";
-    private static final int DB_VERSION = 11;
+    private static final int DB_VERSION = 13;
     public static final String MANUAL_PKG = "__manual__";
 
     public static class Item {
@@ -32,6 +34,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         public boolean expanded = false;
         public String groupKey = "";
         public boolean groupAllSelected = false;
+        public long[] groupMemberIds = new long[0];
         public boolean groupPinned = false;
         public String groupPreviewText;
         public String groupPreviewCategory;
@@ -57,6 +60,7 @@ public class NotificationStore extends SQLiteOpenHelper {
             copy.expanded = expanded;
             copy.groupKey = groupKey;
             copy.groupAllSelected = groupAllSelected;
+            copy.groupMemberIds = groupMemberIds == null ? new long[0] : groupMemberIds.clone();
             copy.groupPinned = groupPinned;
             copy.groupPreviewText = groupPreviewText;
             copy.groupPreviewCategory = groupPreviewCategory;
@@ -104,6 +108,7 @@ public class NotificationStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX idx_notif_time ON notifications(post_time)");
         db.execSQL("CREATE INDEX idx_notif_key ON notifications(nkey)");
         db.execSQL("CREATE INDEX idx_notif_pkg ON notifications(pkg)");
+        createFts(db, false);
     }
 
     @Override
@@ -140,6 +145,100 @@ public class NotificationStore extends SQLiteOpenHelper {
         if (oldVersion < 11) {
             db.execSQL("ALTER TABLE notifications ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0");
             db.execSQL("ALTER TABLE notifications ADD COLUMN delete_time INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 13) {
+            createFts(db, true);
+        }
+    }
+
+    private void createFts(SQLiteDatabase db, boolean backfill) {
+        try {
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS notifications_fts USING fts4(" +
+                    "search_text, tokenize=unicode61)");
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS notif_fts_ad AFTER DELETE ON notifications BEGIN " +
+                    "DELETE FROM notifications_fts WHERE rowid=old._id; END");
+            if (backfill) {
+                rebuildFts(db);
+            }
+        } catch (Exception ignored) {
+            // 设备 SQLite 不支持 FTS4 时自动回退 LIKE 查询
+        }
+    }
+
+    private boolean hasFts(SQLiteDatabase db) {
+        Cursor c = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='notifications_fts'", null);
+        try {
+            return c.moveToFirst();
+        } finally {
+            c.close();
+        }
+    }
+
+    private static boolean ftsSearchable(String text) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (Character.isLetterOrDigit(cp)) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    private static String buildSearchText(String pkg, String label, String title,
+                                         String text, String category) {
+        StringBuilder sb = new StringBuilder();
+        appendSearchPart(sb, pkg);
+        appendSearchPart(sb, label);
+        appendSearchPart(sb, title);
+        appendSearchPart(sb, text);
+        appendSearchPart(sb, category);
+        return sb.toString();
+    }
+
+    private static void appendSearchPart(StringBuilder sb, String part) {
+        if (part == null) {
+            return;
+        }
+        for (int i = 0; i < part.length(); ) {
+            int cp = part.codePointAt(i);
+            sb.appendCodePoint(cp).append(' ');
+            i += Character.charCount(cp);
+        }
+        sb.append(' ');
+    }
+
+    private void rebuildFts(SQLiteDatabase db) {
+        try {
+            db.execSQL("DELETE FROM notifications_fts");
+            Cursor c = db.query("notifications",
+                    new String[]{"_id", "pkg", "label", "title", "text", "category"},
+                    null, null, null, null, null);
+            try {
+                while (c.moveToNext()) {
+                    long id = c.getLong(0);
+                    String searchText = buildSearchText(c.getString(1), c.getString(2),
+                            c.getString(3), c.getString(4), c.getString(5));
+                    db.execSQL("INSERT INTO notifications_fts(rowid, search_text) VALUES (?,?)",
+                            new Object[]{id, searchText});
+                }
+            } finally {
+                c.close();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void updateFts(SQLiteDatabase db, long id, String pkg, String label, String title,
+                           String text, String category) {
+        try {
+            db.execSQL("DELETE FROM notifications_fts WHERE rowid=?", new Object[]{id});
+            db.execSQL("INSERT INTO notifications_fts(rowid, search_text) VALUES (?,?)",
+                    new Object[]{id, buildSearchText(pkg, label, title, text, category)});
+        } catch (Exception ignored) {
         }
     }
 
@@ -195,6 +294,8 @@ public class NotificationStore extends SQLiteOpenHelper {
                         cv.put("category", category);
                     }
                     db.update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+                    String nowCategory = oldCategory.isEmpty() ? category : oldCategory;
+                    updateFts(db, id, pkg, label, title, text, nowCategory);
                     return id;
                 }
                 // 同一个 key 但内容变了：说明是同一会话的新消息，追加新记录，
@@ -216,7 +317,11 @@ public class NotificationStore extends SQLiteOpenHelper {
         cv.put("manual_pinned", 0);
         cv.put("action_needed", actionNeeded ? 1 : 0);
         cv.put("todo_cleared", 0);
-        return db.insert("notifications", null, cv);
+        long id = db.insert("notifications", null, cv);
+        if (id > 0) {
+            updateFts(db, id, pkg, label, title, text, category);
+        }
+        return id;
     }
 
     private static boolean equal(String a, String b) {
@@ -224,6 +329,11 @@ public class NotificationStore extends SQLiteOpenHelper {
     }
 
     public List<Item> query(String pkg, String search, String category) {
+        return queryPage(pkg, search, category, false, false, 0);
+    }
+
+    public List<Item> queryPage(String pkg, String search, String category,
+                                boolean onlyUnread, boolean onlyPinned, int limit) {
         List<Item> out = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
         StringBuilder where = new StringBuilder("1=1");
@@ -239,18 +349,34 @@ public class NotificationStore extends SQLiteOpenHelper {
             where.append(" AND category=?");
             args.add(category);
         }
-        if (search != null && !search.trim().isEmpty()) {
-            String like = "%" + search.trim() + "%";
-            where.append(" AND (title LIKE ? OR text LIKE ? OR label LIKE ? OR pkg LIKE ? OR category LIKE ?)");
-            args.add(like);
-            args.add(like);
-            args.add(like);
-            args.add(like);
-            args.add(like);
+        if (onlyUnread) {
+            where.append(" AND is_read=0");
+        }
+        if (onlyPinned) {
+            where.append(" AND pinned=1");
+        }
+        String term = search == null ? "" : search.trim();
+        if (!term.isEmpty()) {
+            if (hasFts(db) && ftsSearchable(term)) {
+                StringBuilder qb = new StringBuilder();
+                appendSearchPart(qb, term);
+                String fts = "\"" + qb.toString().trim().replace("\"", "\"\"") + "\"";
+                where.append(" AND _id IN (SELECT rowid FROM notifications_fts WHERE notifications_fts MATCH ?)");
+                args.add(fts);
+            } else {
+                String like = "%" + term + "%";
+                where.append(" AND (title LIKE ? OR text LIKE ? OR label LIKE ? OR pkg LIKE ? OR category LIKE ?)");
+                args.add(like);
+                args.add(like);
+                args.add(like);
+                args.add(like);
+                args.add(like);
+            }
         }
         Cursor c = db.query("notifications",
                 new String[]{"_id", "pkg", "label", "title", "text", "post_time", "nkey", "is_read", "category", "pinned", "manual_pinned", "todo_done"},
-                where.toString(), args.toArray(new String[0]), null, null, "pinned DESC, post_time DESC");
+                where.toString(), args.toArray(new String[0]), null, null, "pinned DESC, post_time DESC",
+                limit > 0 ? String.valueOf(limit) : null);
         try {
             while (c.moveToNext()) {
                 Item it = new Item();
@@ -267,6 +393,60 @@ public class NotificationStore extends SQLiteOpenHelper {
                 it.manualPinned = c.getInt(10) != 0;
                 it.todoDone = c.getInt(11) != 0;
                 out.add(it);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public Map<String, Integer> countConversations(String pkg, String search, String category,
+                                                   boolean onlyUnread, boolean onlyPinned) {
+        Map<String, Integer> out = new HashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+        StringBuilder where = new StringBuilder("1=1");
+        List<String> args = new ArrayList<>();
+        where.append(" AND pkg!=?");
+        args.add(MANUAL_PKG);
+        where.append(" AND deleted=0");
+        if (pkg != null && !pkg.isEmpty()) {
+            where.append(" AND pkg=?");
+            args.add(pkg);
+        }
+        if (category != null && !category.isEmpty()) {
+            where.append(" AND category=?");
+            args.add(category);
+        }
+        if (onlyUnread) {
+            where.append(" AND is_read=0");
+        }
+        if (onlyPinned) {
+            where.append(" AND pinned=1");
+        }
+        String term = search == null ? "" : search.trim();
+        if (!term.isEmpty()) {
+            if (hasFts(db) && ftsSearchable(term)) {
+                StringBuilder qb = new StringBuilder();
+                appendSearchPart(qb, term);
+                String fts = "\"" + qb.toString().trim().replace("\"", "\"\"") + "\"";
+                where.append(" AND _id IN (SELECT rowid FROM notifications_fts WHERE notifications_fts MATCH ?)");
+                args.add(fts);
+            } else {
+                String like = "%" + term + "%";
+                where.append(" AND (title LIKE ? OR text LIKE ? OR label LIKE ? OR pkg LIKE ? OR category LIKE ?)");
+                args.add(like);
+                args.add(like);
+                args.add(like);
+                args.add(like);
+                args.add(like);
+            }
+        }
+        Cursor c = db.rawQuery("SELECT pkg, title, COUNT(*) FROM notifications WHERE " +
+                where + " GROUP BY pkg, title", args.toArray(new String[0]));
+        try {
+            while (c.moveToNext()) {
+                String title = c.isNull(1) ? "" : c.getString(1);
+                out.put(c.getString(0) + "\u0000" + title, c.getInt(2));
             }
         } finally {
             c.close();
@@ -325,9 +505,21 @@ public class NotificationStore extends SQLiteOpenHelper {
     }
 
     public void updateCategory(long id, String category) {
+        SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
         cv.put("category", category);
-        getWritableDatabase().update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+        db.update("notifications", cv, "_id=?", new String[]{String.valueOf(id)});
+        Cursor c = db.query("notifications",
+                new String[]{"pkg", "label", "title", "text", "category"},
+                "_id=?", new String[]{String.valueOf(id)}, null, null, null);
+        try {
+            if (c.moveToFirst()) {
+                updateFts(db, id, c.getString(0), c.getString(1), c.getString(2),
+                        c.getString(3), c.getString(4));
+            }
+        } finally {
+            c.close();
+        }
     }
 
     public void setPinnedByUser(long id, boolean pinned) {
