@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
     private static boolean pendingThemeTransition = false;
     private static boolean pendingThemeOldDark = false;
     private static int pendingRestoreTab = -1;
+    private static android.graphics.Bitmap pendingThemeSnapshot = null;
     private boolean currentDark = false;
     private SharedPreferences prefs;
     private final List<Dialog> glassDialogs = new ArrayList<>();
@@ -176,7 +177,8 @@ public class MainActivity extends Activity {
             contentRoot.animate().alpha(1f).translationY(0f).setDuration(340)
                     .setInterpolator(new DecelerateInterpolator()).start();
         } else {
-            final ThemeWaveView wave = new ThemeWaveView(this, pendingThemeOldDark);
+            final ThemeWaveView wave = new ThemeWaveView(this, pendingThemeOldDark, pendingThemeSnapshot);
+            pendingThemeSnapshot = null;
             ((ViewGroup) contentRoot).addView(wave, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             wave.post(new Runnable() {
@@ -675,7 +677,7 @@ public class MainActivity extends Activity {
                                 showAppearanceSettingsPage();
                             }
                         }
-                    }, 930);
+                    }, ThemeWaveView.DURATION + 40);
                 } else {
                     showAppearanceSettingsPage();
                 }
@@ -1891,6 +1893,8 @@ public class MainActivity extends Activity {
                     hook.postDelayed(new Runnable() {
                         @Override
                         public void run() {
+                            recyclePendingThemeSnapshot();
+                            pendingThemeSnapshot = captureThemeSnapshot();
                             recreate();
                         }
                     }, 140);
@@ -1915,6 +1919,8 @@ public class MainActivity extends Activity {
         pendingRestoreTab = currentTab;
         pendingSettingsSubpage = null;
         dismissGlassDialogs();
+        recyclePendingThemeSnapshot();
+        pendingThemeSnapshot = captureThemeSnapshot();
         recreate();
     }
 
@@ -1931,6 +1937,29 @@ public class MainActivity extends Activity {
         if (contentRoot != null && Build.VERSION.SDK_INT >= 31) {
             contentRoot.setRenderEffect(null);
         }
+    }
+
+    private android.graphics.Bitmap captureThemeSnapshot() {
+        try {
+            View root = findViewById(android.R.id.content);
+            if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) {
+                return null;
+            }
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                    root.getWidth(), root.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+            root.draw(canvas);
+            return bitmap;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void recyclePendingThemeSnapshot() {
+        if (pendingThemeSnapshot != null && !pendingThemeSnapshot.isRecycled()) {
+            pendingThemeSnapshot.recycle();
+        }
+        pendingThemeSnapshot = null;
     }
 
     private void updateTabStyles() {
