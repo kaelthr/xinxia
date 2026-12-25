@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
     private TextView trashKeepStatus;
     private TextView autoTodoStatus;
     private TextView settingsSummaryNotify;
+    private TextView settingsSummaryBackground;
     private TextView settingsSummaryAi;
     private TextView settingsSummaryData;
     private TextView settingsSummaryTheme;
@@ -822,39 +823,46 @@ public class MainActivity extends Activity {
         subtitle.setPadding(0, dp(6), 0, dp(4));
         box.addView(subtitle);
 
-        settingsSummaryNotify = addSettingsSummaryCard(box, "通", "通知与后台", "",
-                Color.parseColor("#3F79F6"), Color.parseColor("#EAF1FF"), new Runnable() {
+        settingsSummaryNotify = addSettingsSummaryCard(box, "通知", "",
+                Color.parseColor("#3F79F6"), new Runnable() {
                     @Override
                     public void run() {
                         showNotifySettingsPage();
                     }
                 });
-        settingsSummaryAi = addSettingsSummaryCard(box, "AI", "AI 自动化", "",
-                Color.parseColor("#7C66EB"), Color.parseColor("#F0ECFF"), new Runnable() {
+        settingsSummaryBackground = addSettingsSummaryCard(box, "后台", "",
+                Color.parseColor("#20A0A0"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showBackgroundSettingsPage();
+                    }
+                });
+        settingsSummaryAi = addSettingsSummaryCard(box, "AI 自动化", "",
+                Color.parseColor("#7C66EB"), new Runnable() {
                     @Override
                     public void run() {
                         showAiSettingsPage();
                     }
                 });
-        settingsSummaryData = addSettingsSummaryCard(box, "数", "数据与清理", "",
-                Color.parseColor("#20A57C"), Color.parseColor("#E8F8F1"), new Runnable() {
-                    @Override
-                    public void run() {
-                        showDataSettingsPage();
-                    }
-                });
-        settingsSummaryTheme = addSettingsSummaryCard(box, "外", "外观", "",
-                Color.parseColor("#E08B3E"), Color.parseColor("#FFF2E4"), new Runnable() {
+        settingsSummaryTheme = addSettingsSummaryCard(box, "外观", "",
+                Color.parseColor("#E08B3E"), new Runnable() {
                     @Override
                     public void run() {
                         showAppearanceSettingsPage();
                     }
                 });
-        addSettingsSummaryCard(box, "i", "关于信匣", appVersionName() + " · 本地通知归档",
-                Color.parseColor("#64748B"), Color.parseColor("#EEF2F7"), new Runnable() {
+        settingsSummaryData = addSettingsSummaryCard(box, "数据与清理", "",
+                Color.parseColor("#20A57C"), new Runnable() {
                     @Override
                     public void run() {
-                        showAboutDialog();
+                        showDataSettingsPage();
+                    }
+                });
+        addSettingsSummaryCard(box, "关于信匣", "隐私 · 协议 · 声明",
+                Color.parseColor("#64748B"), new Runnable() {
+                    @Override
+                    public void run() {
+                        showAboutPage();
                     }
                 });
 
@@ -870,8 +878,8 @@ public class MainActivity extends Activity {
         updateSettingsSummary();
     }
 
-    private TextView addSettingsSummaryCard(LinearLayout parent, String badge, String title,
-                                             String summary, int color, int paleColor,
+    private TextView addSettingsSummaryCard(LinearLayout parent, String title,
+                                             String summary, int color,
                                              final Runnable action) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -893,19 +901,15 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView badgeView = new TextView(this);
-        badgeView.setText(badge);
-        badgeView.setTextSize(badge.length() > 1 ? 13f : 16f);
-        badgeView.setTypeface(null, Typeface.BOLD);
-        badgeView.setTextColor(color);
-        badgeView.setGravity(Gravity.CENTER);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(paleColor);
-        badgeView.setBackground(badgeBg);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        blp.rightMargin = dp(14);
-        card.addView(badgeView, blp);
+        View accent = new View(this);
+        GradientDrawable accentBg = new GradientDrawable();
+        accentBg.setShape(GradientDrawable.RECTANGLE);
+        accentBg.setCornerRadius(dp(3));
+        accentBg.setColor(color);
+        accent.setBackground(accentBg);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(5), dp(34));
+        alp.rightMargin = dp(14);
+        card.addView(accent, alp);
 
         LinearLayout textBox = new LinearLayout(this);
         textBox.setOrientation(LinearLayout.VERTICAL);
@@ -939,10 +943,14 @@ public class MainActivity extends Activity {
 
     private void updateSettingsSummary() {
         if (settingsSummaryNotify != null) {
+            settingsSummaryNotify.setText(isAccessEnabled()
+                    ? "通知已开启 · 权限正常" : "通知未开启 · 点此开启");
+        }
+        if (settingsSummaryBackground != null) {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
             boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-            settingsSummaryNotify.setText((isAccessEnabled() ? "通知已开启" : "通知未开启")
-                    + " · " + (ignoring ? "后台已允许" : "后台待设置"));
+            settingsSummaryBackground.setText(ignoring
+                    ? "后台已允许 · 电池优化" : "后台待设置 · 电池优化");
         }
         if (settingsSummaryAi != null) {
             boolean configured = AiClient.isConfigured(this);
@@ -971,12 +979,10 @@ public class MainActivity extends Activity {
 
     private void showNotifySettingsPage() {
         final Dialog[] holder = new Dialog[1];
-        LinearLayout box = settingsPageBox("权限、过滤与后台");
+        LinearLayout box = settingsPageBox("通知权限、记录范围与过滤规则");
         final Set<String> excluded = prefs.getStringSet("excluded", Collections.<String>emptySet());
         int pinCount = PinRules.keywords(this).size();
         int spamCount = SpamFilter.keywords(this).size();
-        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-        final boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         addSettingsPageRow(box, holder, "通知使用权",
                 isAccessEnabled() ? "已开启" : "未开启", new Runnable() {
                     @Override
@@ -1006,8 +1012,16 @@ public class MainActivity extends Activity {
                         showSpamFilterDialog();
                     }
                 }, false);
+        showSettingsSubpage("通知", box, holder);
+    }
+
+    private void showBackgroundSettingsPage() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout box = settingsPageBox("保持通知监听在后台运行");
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        final boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         addSettingsPageRow(box, holder, "电池优化",
-                ignoring ? "已允许" : "未设置", new Runnable() {
+                ignoring ? "已允许" : "未设置，可能被系统回收", new Runnable() {
                     @Override
                     public void run() {
                         openBatterySettings();
@@ -1019,7 +1033,7 @@ public class MainActivity extends Activity {
                 openBackgroundSettings();
             }
         }, false);
-        showSettingsSubpage("通知与后台", box, holder);
+        showSettingsSubpage("后台", box, holder);
     }
 
     private void showAiSettingsPage() {
@@ -1099,14 +1113,358 @@ public class MainActivity extends Activity {
         showSettingsSubpage("外观", box, holder);
     }
 
-    private void showAboutDialog() {
+    private void showAboutPage() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setBackgroundResource(R.drawable.bg_card);
+        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
+        hero.setElevation(dp(1));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        hero.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
+        LinearLayout heroInfo = new LinearLayout(this);
+        heroInfo.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hilp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hilp.leftMargin = dp(14);
+        hero.addView(heroInfo, hilp);
+        TextView name = new TextView(this);
+        name.setText("信匣");
+        name.setTextSize(26f);
+        name.setTypeface(null, Typeface.BOLD);
+        name.setTextColor(getColor(R.color.text));
+        heroInfo.addView(name);
+        TextView version = new TextView(this);
+        version.setText(appVersionName());
+        version.setTextSize(11.5f);
+        version.setTextColor(getColor(R.color.accent));
+        version.setBackgroundResource(R.drawable.bg_glass_tint);
+        version.setPadding(dp(9), dp(2), dp(9), dp(2));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = dp(4);
+        heroInfo.addView(version, vlp);
+        TextView tagline = new TextView(this);
+        tagline.setText("本地通知归档 · 不登录 · 不同步");
+        tagline.setTextSize(11.5f);
+        tagline.setTextColor(getColor(R.color.muted));
+        tagline.setPadding(0, dp(6), 0, 0);
+        heroInfo.addView(tagline);
+        box.addView(hero, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        addAboutSection(box, "关于应用");
+        LinearLayout appGroup = newAboutGroup();
+        addAboutRow(appGroup, "版本信息", appVersionName() + " · Android 8.0+", new Runnable() {
+            @Override
+            public void run() {
+                showVersionInfoDialog();
+            }
+        });
+        addAboutRow(appGroup, "更新日志", "查看当前版本的改动", new Runnable() {
+            @Override
+            public void run() {
+                showChangelogDialog();
+            }
+        });
+        addAboutRow(appGroup, "检查更新", "前往 GitHub Releases", new Runnable() {
+            @Override
+            public void run() {
+                openUrl("https://github.com/kaelthr/xinxia/releases");
+            }
+        });
+        box.addView(appGroup, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        addAboutSection(box, "隐私与条款");
+        LinearLayout legalGroup = newAboutGroup();
+        addAboutRow(legalGroup, "隐私政策", "本地存储、通知访问和 AI 数据说明", new Runnable() {
+            @Override
+            public void run() {
+                showPrivacyPolicy();
+            }
+        });
+        addAboutRow(legalGroup, "用户协议", "使用信匣前请阅读", new Runnable() {
+            @Override
+            public void run() {
+                showUserAgreement();
+            }
+        });
+        addAboutRow(legalGroup, "免责声明", "工具按现状提供，不保证零遗漏", new Runnable() {
+            @Override
+            public void run() {
+                showDisclaimer();
+            }
+        });
+        addAboutRow(legalGroup, "数据与 AI 说明", "哪些数据会离开本机", new Runnable() {
+            @Override
+            public void run() {
+                showDataAndAiInfo();
+            }
+        });
+        addAboutRow(legalGroup, "权限说明", "通知使用权、电池优化等权限用途", new Runnable() {
+            @Override
+            public void run() {
+                showPermissionInfo();
+            }
+        });
+        box.addView(legalGroup, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        addAboutSection(box, "开放与支持");
+        LinearLayout supportGroup = newAboutGroup();
+        addAboutRow(supportGroup, "开源许可", "Android 平台组件与 SQLite", new Runnable() {
+            @Override
+            public void run() {
+                showOpenSourceLicenses();
+            }
+        });
+        addAboutRow(supportGroup, "项目主页", "github.com/kaelthr/xinxia", new Runnable() {
+            @Override
+            public void run() {
+                openUrl("https://github.com/kaelthr/xinxia");
+            }
+        });
+        addAboutRow(supportGroup, "问题反馈", "GitHub Issues", new Runnable() {
+            @Override
+            public void run() {
+                openUrl("https://github.com/kaelthr/xinxia/issues");
+            }
+        });
+        box.addView(supportGroup, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView footer = new TextView(this);
+        footer.setText("信匣是本地通知归档工具，不是微信/QQ 官方客户端。");
+        footer.setTextSize(11f);
+        footer.setTextColor(getColor(R.color.muted));
+        footer.setPadding(0, dp(16), 0, dp(4));
+        box.addView(footer);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Math.min(dp(560), (int) (getResources().getDisplayMetrics().heightPixels * 0.7f))));
+        scroll.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        showGlassDialog("关于信匣", scroll, "关闭", null, false, null);
+    }
+
+    private void addAboutSection(LinearLayout box, String title) {
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextSize(12.5f);
+        label.setTypeface(null, Typeface.BOLD);
+        label.setTextColor(getColor(R.color.muted));
+        label.setPadding(0, dp(16), 0, dp(6));
+        box.addView(label);
+    }
+
+    private LinearLayout newAboutGroup() {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackgroundResource(R.drawable.bg_card);
+        group.setPadding(0, dp(2), 0, dp(2));
+        return group;
+    }
+
+    private void addAboutRow(LinearLayout group, String title, String summary,
+                             final Runnable action) {
+        if (group.getChildCount() > 0) {
+            View divider = new View(this);
+            divider.setBackgroundColor(getColor(R.color.divider));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            dlp.leftMargin = dp(14);
+            group.addView(divider, dlp);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setPadding(dp(14), dp(11), dp(12), dp(11));
+        addPressAnimation(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                action.run();
+            }
+        });
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        row.addView(left, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextSize(14f);
+        titleView.setTextColor(getColor(R.color.text));
+        left.addView(titleView);
+        TextView summaryView = new TextView(this);
+        summaryView.setText(summary);
+        summaryView.setTextSize(11.5f);
+        summaryView.setTextColor(getColor(R.color.muted));
+        summaryView.setPadding(0, dp(3), 0, 0);
+        left.addView(summaryView);
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextSize(21f);
+        arrow.setTextColor(getColor(R.color.muted));
+        row.addView(arrow);
+        group.addView(row);
+    }
+
+    private void showTextDocument(String title, String text) {
         TextView body = new TextView(this);
-        body.setText("信匣 " + appVersionName() + "\n\n把错过的通知，收成可回看的消息匣。\n\n通知记录只保存在本机；AI 功能按需联网。");
-        body.setTextSize(14f);
+        body.setText(text);
+        body.setTextSize(13.5f);
         body.setTextColor(getColor(R.color.snippet));
         body.setLineSpacing(dp(4), 1f);
+        body.setTextIsSelectable(true);
         body.setPadding(dp(2), dp(2), dp(2), dp(4));
-        showGlassDialog("关于信匣", body, "关闭", null, false, null);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Math.min(dp(480), (int) (getResources().getDisplayMetrics().heightPixels * 0.6f))));
+        scroll.addView(body, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        showGlassDialog(title, scroll, "关闭", null, false, null);
+    }
+
+    private void showVersionInfoDialog() {
+        String code = "";
+        try {
+            android.content.pm.PackageInfo info =
+                    getPackageManager().getPackageInfo(getPackageName(), 0);
+            code = String.valueOf(info.versionCode);
+        } catch (Exception ignored) {
+        }
+        showTextDocument("版本信息",
+                "应用名称：信匣\n"
+                + "版本：" + appVersionName() + "（" + code + "）\n"
+                + "包名：com.kaelthr.xinxia\n"
+                + "最低系统：Android 8.0（API 26）\n"
+                + "运行方式：本地归档，AI 功能按需联网\n\n"
+                + "把错过的通知，收成可回看的消息匣。");
+    }
+
+    private void showChangelogDialog() {
+        showTextDocument("更新日志",
+                "1.1.5（当前本地版）\n"
+                + "· 设置页改为分类摘要卡片，细项进入二级页面\n"
+                + "· 通知与后台拆分为独立分类\n"
+                + "· 标准 MessagingStyle 多消息通知拆条并去重\n"
+                + "· 通知列表分页，展开会话时按需加载全部消息\n"
+                + "· 中文搜索改用 SQLite FTS4，旧设备回退 LIKE\n"
+                + "· 会话标题始终显示完整消息总数\n"
+                + "· 多选时不再重建整个列表\n\n"
+                + "1.1.4\n"
+                + "· 新增回收站，支持恢复、清空和保留时长设置\n"
+                + "· 会话折叠时优先预览置顶消息\n"
+                + "· 通知和待办删除后可在保留期内恢复");
+    }
+
+    private void showPrivacyPolicy() {
+        showTextDocument("隐私政策",
+                "更新日期：2026-12-25\n\n"
+                + "一、我们读取什么\n"
+                + "信匣是本地通知归档工具。你授予“通知使用权”后，应用会读取系统通知的标题、正文、发送者（通知提供时）、时间、来源 App、分类、置顶状态和待办标记，用于展示和搜索通知历史。\n\n"
+                + "二、数据保存在哪里\n"
+                + "通知记录、规则、主题设置等保存在本机应用数据库和私有存储中。信匣不要求注册账号，不提供云同步，不接入广告或第三方统计 SDK。\n\n"
+                + "三、AI 功能\n"
+                + "只有在你主动配置 AI 服务、启用相关功能并触发 AI 操作时，相关通知内容才会发送给你配置的第三方 AI 服务商。普通通知归档不依赖网络。API 凭据保存在本机应用私有存储；发送给第三方服务商的数据同时受其隐私政策约束。\n\n"
+                + "四、权限用途\n"
+                + "通知使用权用于读取和归档通知；网络权限用于访问你主动配置的 AI 服务；电池优化和后台设置用于尽可能保持通知监听；不授予这些权限会影响对应功能，但不影响其他本地功能。\n\n"
+                + "五、删除与保留\n"
+                + "删除或清空的通知会先进入回收站，保留时长由你在设置中选择；永久清空后无法恢复。卸载应用或清除应用数据会删除本地记录；系统备份行为由系统设置控制。\n\n"
+                + "六、说明\n"
+                + "本政策随应用版本更新，更新后的版本会在本页面展示。信匣是个人工具，不是微信、QQ 或任何第三方平台的官方产品。");
+    }
+
+    private void showUserAgreement() {
+        showTextDocument("用户协议",
+                "欢迎使用信匣。使用本应用即表示你已阅读并同意以下约定。\n\n"
+                + "一、服务说明\n"
+                + "信匣是本地通知归档工具，帮助你保存和回看系统通知。它不是微信、QQ 等第三方平台的官方客户端，也不保证能读取、还原或保存所有通知内容。\n\n"
+                + "二、使用规范\n"
+                + "你应当合法使用本应用，不得利用本应用侵犯他人隐私、干扰设备或系统、绕过第三方平台的安全限制，或从事违法违规活动。\n\n"
+                + "三、权限与系统设置\n"
+                + "你需要自行授予通知使用权，并根据系统提示设置电池优化、后台运行或自启动。系统版本更新、厂商后台策略、第三方应用通知方式变化，都可能导致监听中断或记录不完整。\n\n"
+                + "四、数据与 AI\n"
+                + "本地通知数据由你自行管理。AI 功能会把你选择处理的通知内容发送给你配置的第三方服务商，是否开启、是否使用由你决定并承担相应后果。\n\n"
+                + "五、变更与终止\n"
+                + "你可以随时停止使用、关闭通知使用权或卸载应用。应用功能、界面和本协议可能随版本更新而调整。\n\n"
+                + "六、其他\n"
+                + "如本协议内容与适用法律冲突，以适用法律为准。");
+    }
+
+    private void showDisclaimer() {
+        showTextDocument("免责声明",
+                "信匣按“现状”和“现有功能”提供。\n\n"
+                + "一、不保证零遗漏\n"
+                + "通知可能因为系统回收、通知使用权被关闭、厂商后台限制、应用使用自定义通知布局、消息免打扰、摘要通知、网络异常等原因延迟、丢失或只保留摘要。信匣不能还原第三方应用没有提供给系统的内容。\n\n"
+                + "二、AI 内容仅供参考\n"
+                + "AI 分类、总结、自动待办可能产生错误、遗漏或不合适的结果，不应作为医疗、法律、财务等专业决策的唯一依据。\n\n"
+                + "三、第三方服务\n"
+                + "AI 服务、浏览器、GitHub 等第三方服务的可用性、价格和数据处理规则由其提供方决定；信匣不控制也不担保第三方服务。\n\n"
+                + "四、责任范围\n"
+                + "在适用法律允许的范围内，因使用或无法使用本应用造成的间接损失、数据丢失或其他风险，由使用者自行承担。免费开源工具不提供任何形式的保证。\n\n"
+                + "五、其他\n"
+                + "本声明不排除或限制依法不能排除或限制的责任。");
+    }
+
+    private void showDataAndAiInfo() {
+        showTextDocument("数据与 AI 说明",
+                "一、本地保存的数据\n"
+                + "通知标题、正文、发送者、时间、来源 App、分类、置顶和待办状态保存在本机数据库；回收站消息在保留期内可恢复；主题、筛选、规则和 AI 偏好保存在本机应用设置中。\n\n"
+                + "二、什么时候会联网\n"
+                + "普通通知归档、搜索、会话折叠、回收站操作不需要联网。只有你配置并触发 AI 总结、AI 分类或 AI 自动待办时，应用才会连接你配置的 AI 服务。\n\n"
+                + "三、发送给 AI 的内容\n"
+                + "发送内容取决于你触发的功能，通常包括需要处理的通知标题、正文、来源 App 和必要的时间信息；自动待办默认关闭，开启后每条新通知会自动判断，会消耗 token。\n\n"
+                + "四、不发送的内容\n"
+                + "信匣不会把本地数据库整体上传到自有服务器，也不会出售、出租或用于广告画像。AI 服务商如何保存和处理请求，以其隐私政策为准。\n\n"
+                + "五、如何清理\n"
+                + "你可以在通知列表删除、清空回收站或清除应用数据；卸载应用会移除本地数据。");
+    }
+
+    private void showPermissionInfo() {
+        showTextDocument("权限说明",
+                "通知使用权\n"
+                + "用途：读取系统通知，生成通知历史。关闭后信匣不再收到新通知；系统可能收回权限。\n\n"
+                + "网络访问\n"
+                + "用途：调用你主动配置的 AI 服务。普通归档不需要网络。\n\n"
+                + "电池优化 / 后台运行 / 自启动\n"
+                + "用途：降低系统回收监听服务的概率。不同厂商系统入口不同，允许后仍可能被系统策略限制。\n\n"
+                + "存储\n"
+                + "信匣的通知和设置在应用私有存储中；卸载或清除应用数据会删除。\n\n"
+                + "通知使用权由 Android 的“通知访问”或“设备与应用通知”授予；信匣不会申请无关的通讯录、短信、相机等权限。");
+    }
+
+    private void showOpenSourceLicenses() {
+        showTextDocument("开源许可",
+                "本应用基于 Android SDK 构建，使用 Android 系统 API 与系统内置 SQLite 数据库。\n\n"
+                + "· Android Open Source Project / Android SDK：Apache License 2.0\n"
+                + "· SQLite：Public Domain（公有领域）\n"
+                + "· 本应用未内置第三方广告、统计或推送 SDK\n"
+                + "· 应用图标、界面与业务代码为本项目自制\n\n"
+                + "Android、Google Play、GitHub、微信、QQ 等名称和商标归各自权利人所有。本应用与上述公司无关联，也不代表其认可或支持。");
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "打不开链接", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private LinearLayout settingsPageBox(String subtitle) {
