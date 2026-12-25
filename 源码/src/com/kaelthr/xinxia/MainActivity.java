@@ -1140,7 +1140,7 @@ public class MainActivity extends Activity {
         vlp.topMargin = dp(4);
         heroInfo.addView(version, vlp);
         TextView tagline = new TextView(this);
-        tagline.setText("本地通知归档 · 不登录 · 不同步");
+        tagline.setText("本地优先的通知归档工具");
         tagline.setTextSize(11.5f);
         tagline.setTextColor(getColor(R.color.muted));
         tagline.setPadding(0, dp(6), 0, 0);
@@ -1360,13 +1360,88 @@ public class MainActivity extends Activity {
             code = String.valueOf(info.versionCode);
         } catch (Exception ignored) {
         }
-        showTextDocument("版本信息",
-                "应用名称：信匣\n"
-                + "版本：" + appVersionName() + "（" + code + "）\n"
-                + "包名：com.kaelthr.xinxia\n"
-                + "最低系统：Android 8.0（API 26）\n"
-                + "运行方式：本地归档，AI 功能按需联网\n\n"
-                + "把错过的通知，收成可回看的消息匣。");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        hero.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout heroInfo = new LinearLayout(this);
+        heroInfo.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hilp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hilp.leftMargin = dp(12);
+        hero.addView(heroInfo, hilp);
+        TextView name = new TextView(this);
+        name.setText("信匣");
+        name.setTextSize(24f);
+        name.setTypeface(null, Typeface.BOLD);
+        name.setTextColor(getColor(R.color.text));
+        heroInfo.addView(name);
+        TextView version = new TextView(this);
+        version.setText(appVersionName() + "（" + code + "）");
+        version.setTextSize(11.5f);
+        version.setTextColor(getColor(R.color.accent));
+        version.setBackgroundResource(R.drawable.bg_glass_tint);
+        version.setPadding(dp(9), dp(2), dp(9), dp(2));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = dp(4);
+        heroInfo.addView(version, vlp);
+        TextView tagline = new TextView(this);
+        tagline.setText("本地优先的通知归档工具");
+        tagline.setTextSize(11.5f);
+        tagline.setTextColor(getColor(R.color.muted));
+        tagline.setPadding(0, dp(6), 0, 0);
+        heroInfo.addView(tagline);
+        box.addView(hero);
+
+        TextView introTitle = new TextView(this);
+        introTitle.setText("产品简介");
+        introTitle.setTextSize(12f);
+        introTitle.setTypeface(null, Typeface.BOLD);
+        introTitle.setTextColor(getColor(R.color.muted));
+        introTitle.setPadding(0, dp(16), 0, dp(6));
+        box.addView(introTitle);
+        TextView intro = new TextView(this);
+        intro.setText("信匣是一款本地优先的 Android 通知归档工具，用于将系统通知整理为可检索、可回顾、可管理的本地记录。应用支持分页归档、中文搜索、会话合并、回收站和按需使用的 AI 辅助功能；通知记录默认只保存在当前设备。");
+        intro.setTextSize(13f);
+        intro.setTextColor(getColor(R.color.snippet));
+        intro.setLineSpacing(dp(4), 1f);
+        intro.setPadding(0, 0, 0, dp(10));
+        box.addView(intro);
+
+        addVersionInfoRow(box, "应用名称", "信匣");
+        addVersionInfoRow(box, "包名", "com.kaelthr.xinxia");
+        addVersionInfoRow(box, "版本号", appVersionName());
+        addVersionInfoRow(box, "构建号", code);
+        addVersionInfoRow(box, "最低系统", "Android 8.0（API 26）");
+        addVersionInfoRow(box, "运行方式", "本地归档；AI 功能按需联网");
+        addVersionInfoRow(box, "开发者", "Kaelthr");
+        showGlassDialog("版本信息", box, "关闭", null, false, null);
+    }
+
+    private void addVersionInfoRow(LinearLayout parent, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setTextSize(12f);
+        labelView.setTextColor(getColor(R.color.muted));
+        row.addView(labelView, new LinearLayout.LayoutParams(dp(84),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView valueView = new TextView(this);
+        valueView.setText(value);
+        valueView.setTextSize(13f);
+        valueView.setTextColor(getColor(R.color.text));
+        row.addView(valueView, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        parent.addView(row);
     }
 
     private void showChangelogDialog() {
