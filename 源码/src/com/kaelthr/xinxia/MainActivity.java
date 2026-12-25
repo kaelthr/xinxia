@@ -1009,7 +1009,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.1.5";
+            return "1.1.6";
         }
     }
 
@@ -1493,7 +1493,10 @@ public class MainActivity extends Activity {
 
     private void showChangelogDialog() {
         showTextDocument("更新日志",
-                "1.1.5\n"
+                "1.1.6\n"
+                + "· 修复暗色模式下嵌套玻璃弹层过于透明，父弹层文字不再透到子弹层背后\n"
+                + "· 嵌套子弹层底色更实，父弹层遮罩加深，普通弹层保持原样\n\n"
+                + "1.1.5\n"
                 + "· 设置页改为分类摘要卡片，细项进入二级页面\n"
                 + "· 通知与后台拆分为独立分类\n"
                 + "· 标准 MessagingStyle 多消息通知拆条并去重\n"
@@ -4459,9 +4462,13 @@ public class MainActivity extends Activity {
 
     private Dialog showGlassDialog(String title, View body, String cancelText, String confirmText,
                                    boolean danger, final Runnable onConfirm) {
+        final boolean nested = glassDialogDepth > 0;
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         View view = getLayoutInflater().inflate(R.layout.dialog_glass, null);
+        if (nested) {
+            view.setBackgroundResource(R.drawable.bg_detail_glass_nested);
+        }
         ((TextView) view.findViewById(R.id.glass_title)).setText(title);
         FrameLayout bodyBox = view.findViewById(R.id.glass_body);
         if (body != null) {
@@ -4530,7 +4537,7 @@ public class MainActivity extends Activity {
             int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
             w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.42f);
+            w.setDimAmount(nested ? 0.56f : 0.42f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             w.setWindowAnimations(R.style.GlassDialogAnim);
             if (Build.VERSION.SDK_INT >= 31) {
