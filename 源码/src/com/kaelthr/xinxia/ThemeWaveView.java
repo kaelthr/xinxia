@@ -14,14 +14,18 @@ import android.view.ViewParent;
 import android.view.animation.AccelerateDecelerateInterpolator;
 
 /**
- * Theme transition overlay. The old screen snapshot fades out globally over
- * the new theme. There is no reveal line and no blur; both UIs stay sharp.
+ * Theme transition overlay. The old screen snapshot is partitioned into
+ * diagonal slices, each drawn with a slightly different alpha, producing a
+ * full-screen gradient fade from top-left to bottom-right. There is no hard
+ * reveal line and no blur; the new theme sits underneath.
  */
 public class ThemeWaveView extends View {
     public static final long DURATION = 1500L;
+    private static final int SLICES = 48;
+    private static final float GRADIENT_BAND = 0.90f;
 
     private final Bitmap snapshot;
-    private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect srcRect = new Rect();
     private final Rect dstRect = new Rect();
     private ValueAnimator animator;
@@ -92,14 +96,36 @@ public class ThemeWaveView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (snapshot == null || snapshot.isRecycled() || getWidth() <= 0 || getHeight() <= 0) {
+        float w = getWidth();
+        float h = getHeight();
+        if (w <= 0f || h <= 0f || snapshot == null || snapshot.isRecycled()) {
             return;
         }
-        int alpha = Math.round(255f * (1f - progress));
-        if (alpha <= 0) {
-            return;
+        // Rotated y is proportional to the normalized diagonal coordinate.
+        double angle = -Math.atan2(h, w);
+        float diagonalMax = (float) (w * -Math.sin(angle) + h * Math.cos(angle));
+        float front = -GRADIENT_BAND + progress * (1f + 2f * GRADIENT_BAND);
+        float s0 = front - GRADIENT_BAND;
+        float big = w + h;
+        float sliceHeight = diagonalMax / SLICES;
+        int saveBase = canvas.save();
+        canvas.rotate((float) Math.toDegrees(angle));
+        for (int i = 0; i < SLICES; i++) {
+            float mid = (i + 0.5f) / SLICES;
+            float alpha = (mid - s0) / GRADIENT_BAND;
+            if (alpha <= 0f) {
+                continue;
+            }
+            if (alpha > 1f) {
+                alpha = 1f;
+            }
+            int ySave = canvas.save();
+            canvas.clipRect(-big, i * sliceHeight, big, (i + 1) * sliceHeight);
+            canvas.rotate((float) -Math.toDegrees(angle));
+            paint.setAlpha(Math.round(alpha * 255f));
+            canvas.drawBitmap(snapshot, srcRect, dstRect, paint);
+            canvas.restoreToCount(ySave);
         }
-        bitmapPaint.setAlpha(alpha);
-        canvas.drawBitmap(snapshot, srcRect, dstRect, bitmapPaint);
+        canvas.restoreToCount(saveBase);
     }
 }
