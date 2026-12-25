@@ -816,7 +816,7 @@ public class MainActivity extends Activity {
         box.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("通知、自动化与数据，按需进入");
+        subtitle.setText("管理通知、后台、AI 与数据");
         subtitle.setTextSize(12.5f);
         subtitle.setTextColor(getColor(R.color.muted));
         subtitle.setPadding(0, dp(6), 0, dp(4));
