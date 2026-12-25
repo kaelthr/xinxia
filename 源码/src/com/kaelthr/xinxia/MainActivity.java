@@ -13,7 +13,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -140,6 +139,9 @@ public class MainActivity extends Activity {
     private static String pendingSettingsSubpage;
     private static long ignoreThemeConfigUntil = 0;
     private static boolean pendingThemeTransition = false;
+    private static boolean pendingThemeOldDark = false;
+    private static int pendingRestoreTab = -1;
+    private boolean currentDark = false;
     private SharedPreferences prefs;
     private final List<Dialog> glassDialogs = new ArrayList<>();
     private int glassDialogDepth = 0;
@@ -166,11 +168,23 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         View contentRoot = findViewById(android.R.id.content);
         boolean themeTransition = pendingThemeTransition;
+        pendingThemeTransition = false;
+        currentDark = ThemePrefs.isDark(this);
         if (!themeTransition) {
             contentRoot.setAlpha(0f);
             contentRoot.setTranslationY(dp(8));
             contentRoot.animate().alpha(1f).translationY(0f).setDuration(340)
                     .setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            final ThemeWaveView wave = new ThemeWaveView(this, pendingThemeOldDark);
+            ((ViewGroup) contentRoot).addView(wave, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            wave.post(new Runnable() {
+                @Override
+                public void run() {
+                    wave.start();
+                }
+            });
         }
         applySystemBars();
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -653,11 +667,23 @@ public class MainActivity extends Activity {
             pendingSettingsSubpage = null;
             selectTab(2);
             if ("appearance".equals(page)) {
-                showAppearanceSettingsPage();
+                if (themeTransition) {
+                    contentRoot.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isFinishing() && !isDestroyed()) {
+                                showAppearanceSettingsPage();
+                            }
+                        }
+                    }, 930);
+                } else {
+                    showAppearanceSettingsPage();
+                }
             }
-        }
-        if (themeTransition) {
-            runThemeSweep(contentRoot);
+        } else if (pendingRestoreTab >= 0) {
+            int tab = pendingRestoreTab;
+            pendingRestoreTab = -1;
+            selectTab(tab);
         }
     }
 
@@ -1853,14 +1879,13 @@ public class MainActivity extends Activity {
                         }
                         return;
                     }
+                    pendingThemeOldDark = ThemePrefs.isDark(MainActivity.this);
+                    pendingThemeTransition = true;
+                    pendingRestoreTab = -1;
                     ThemePrefs.saveMode(MainActivity.this, mode);
                     pendingSettingsSubpage = "appearance";
-                    pendingThemeTransition = true;
                     ignoreThemeConfigUntil = android.os.SystemClock.uptimeMillis() + 1500;
                     View contentRoot = findViewById(android.R.id.content);
-                    if (contentRoot != null) {
-                        contentRoot.setAlpha(0f);
-                    }
                     dismissGlassDialogs();
                     final View hook = contentRoot != null ? contentRoot : getWindow().getDecorView();
                     hook.postDelayed(new Runnable() {
@@ -1885,10 +1910,10 @@ public class MainActivity extends Activity {
         if (!ThemePrefs.SYSTEM.equals(ThemePrefs.mode(this))) {
             return;
         }
-        View contentRoot = findViewById(android.R.id.content);
-        if (contentRoot != null) {
-            contentRoot.setAlpha(0f);
-        }
+        pendingThemeOldDark = currentDark;
+        pendingThemeTransition = true;
+        pendingRestoreTab = currentTab;
+        pendingSettingsSubpage = null;
         dismissGlassDialogs();
         recreate();
     }
@@ -4452,10 +4477,6 @@ public class MainActivity extends Activity {
         addPressAnimation(confirm);
         dialog.setContentView(view);
         dialog.setCanceledOnTouchOutside(true);
-        final boolean animateTheme = pendingThemeTransition;
-        if (animateTheme) {
-            pendingThemeTransition = false;
-        }
         final View contentRoot = findViewById(android.R.id.content);
         if (Build.VERSION.SDK_INT >= 31) {
             contentRoot.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
@@ -4482,66 +4503,12 @@ public class MainActivity extends Activity {
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.42f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            w.setWindowAnimations(animateTheme ? 0 : R.style.GlassDialogAnim);
+            w.setWindowAnimations(R.style.GlassDialogAnim);
             if (Build.VERSION.SDK_INT >= 31) {
                 w.setBackgroundBlurRadius(dp(24));
             }
         }
-        if (animateTheme) {
-            animateThemeDialog(view);
-        }
         return dialog;
-    }
-
-    private void animateThemeDialog(View view) {
-        view.setAlpha(0f);
-        view.setScaleX(0.92f);
-        view.setScaleY(0.92f);
-        view.setTranslationY(dp(22));
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                .setDuration(440)
-                .setInterpolator(new android.view.animation.PathInterpolator(0.16f, 0f, 0.3f, 1f))
-                .withLayer()
-                .start();
-    }
-
-    private void runThemeSweep(final View root) {
-        root.post(new Runnable() {
-            @Override
-            public void run() {
-                int width = root.getWidth();
-                int height = root.getHeight();
-                if (width <= 0 || height <= 0) {
-                    return;
-                }
-                final ViewGroup rootGroup = (ViewGroup) root;
-                View sweep = new View(MainActivity.this);
-                GradientDrawable gradient = new GradientDrawable(
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                        new int[]{0x00000000, 0x444F8DFF, 0x2856E0C8, 0x00000000});
-                sweep.setBackground(gradient);
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                        (int) (width * 0.38f), height);
-                sweep.setLayoutParams(lp);
-                sweep.setTranslationX(-lp.width);
-                sweep.setAlpha(0.75f);
-                sweep.setClickable(false);
-                sweep.setFocusable(false);
-                rootGroup.addView(sweep);
-                sweep.animate().translationX(width).alpha(0f)
-                        .setStartDelay(40)
-                        .setDuration(520)
-                        .setInterpolator(new android.view.animation.PathInterpolator(0.16f, 0f, 0.3f, 1f))
-                        .withLayer()
-                        .withEndAction(new Runnable() {
-                            @Override
-                            public void run() {
-                                rootGroup.removeView(sweep);
-                            }
-                        })
-                        .start();
-            }
-        });
     }
 
     private void showResultDialog(String title, String text) {
