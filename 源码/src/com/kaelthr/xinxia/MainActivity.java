@@ -137,6 +137,7 @@ public class MainActivity extends Activity {
     private TextView labelSettings;
     private int currentTab = 0;
     private static String pendingSettingsSubpage;
+    private static long ignoreThemeConfigUntil = 0;
     private SharedPreferences prefs;
     private final List<Dialog> glassDialogs = new ArrayList<>();
     private int glassDialogDepth = 0;
@@ -1847,6 +1848,7 @@ public class MainActivity extends Activity {
                     }
                     ThemePrefs.saveMode(MainActivity.this, mode);
                     pendingSettingsSubpage = "appearance";
+                    ignoreThemeConfigUntil = android.os.SystemClock.uptimeMillis() + 1500;
                     View contentRoot = findViewById(android.R.id.content);
                     if (contentRoot != null) {
                         contentRoot.setAlpha(0f);
@@ -1857,9 +1859,7 @@ public class MainActivity extends Activity {
                         @Override
                         public void run() {
                             ThemePrefs.apply(MainActivity.this);
-                            if (Build.VERSION.SDK_INT < 31) {
-                                recreate();
-                            }
+                            recreate();
                         }
                     }, 140);
                 }
@@ -1867,6 +1867,23 @@ public class MainActivity extends Activity {
             list.addView(row);
         }
         holder[0] = showGlassDialog("主题", list, null, null, false, null);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (android.os.SystemClock.uptimeMillis() < ignoreThemeConfigUntil) {
+            return;
+        }
+        if (!ThemePrefs.SYSTEM.equals(ThemePrefs.mode(this))) {
+            return;
+        }
+        View contentRoot = findViewById(android.R.id.content);
+        if (contentRoot != null) {
+            contentRoot.setAlpha(0f);
+        }
+        dismissGlassDialogs();
+        recreate();
     }
 
     private void dismissGlassDialogs() {
