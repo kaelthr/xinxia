@@ -155,8 +155,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void attachBaseContext(Context newBase) {
-        ThemePrefs.apply(newBase);
-        super.attachBaseContext(newBase);
+        super.attachBaseContext(ThemePrefs.wrap(newBase));
     }
 
     @Override
@@ -1858,7 +1857,6 @@ public class MainActivity extends Activity {
                     hook.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            ThemePrefs.apply(MainActivity.this);
                             recreate();
                         }
                     }, 140);

@@ -73,4 +73,21 @@ public class ThemePrefs {
             context.getResources().updateConfiguration(cfg, context.getResources().getDisplayMetrics());
         }
     }
+
+    public static Context wrap(Context base) {
+        Configuration cfg = new Configuration(base.getResources().getConfiguration());
+        String m = mode(base);
+        boolean dark;
+        if (DARK.equals(m)) {
+            dark = true;
+        } else if (LIGHT.equals(m)) {
+            dark = false;
+        } else {
+            dark = (cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+        }
+        cfg.uiMode = (cfg.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        return base.createConfigurationContext(cfg);
+    }
 }

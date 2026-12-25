@@ -15,8 +15,7 @@ import android.view.animation.OvershootInterpolator;
 public class SplashActivity extends Activity {
     @Override
     protected void attachBaseContext(Context newBase) {
-        ThemePrefs.apply(newBase);
-        super.attachBaseContext(newBase);
+        super.attachBaseContext(ThemePrefs.wrap(newBase));
     }
 
     @Override
