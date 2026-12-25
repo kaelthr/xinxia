@@ -6,7 +6,7 @@
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="30" />
     <application
         android:label="模拟微信QQ"
-        android:icon="@android:drawable/ic_dialog_info"
+        android:icon="@drawable/ic_sim"
         android:theme="@android:style/Theme.Material.Light">
         <activity
             android:name=".SimActivity"
