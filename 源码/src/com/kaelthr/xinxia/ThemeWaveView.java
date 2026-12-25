@@ -48,7 +48,7 @@ public class ThemeWaveView extends FrameLayout {
         addView(sharpLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         addView(edgeLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         if (Build.VERSION.SDK_INT >= 31) {
-            float radius = 96f * getResources().getDisplayMetrics().density;
+            float radius = 192f * getResources().getDisplayMetrics().density;
             edgeLayer.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
         } else {
             edgeLayer.setVisibility(GONE);
