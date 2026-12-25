@@ -156,6 +156,10 @@ public class ThemeWaveView extends FrameLayout {
                 return;
             }
             float[] edge = computeEdge((int) w, (int) h);
+            int oldAlpha = Math.round(255f * (1f - progress));
+            if (oldAlpha <= 0) {
+                return;
+            }
             region.reset();
             if (!edgeBand) {
                 float half = h * EDGE_BAND_FACTOR;
@@ -179,8 +183,10 @@ public class ThemeWaveView extends FrameLayout {
             int save = canvas.save();
             canvas.clipPath(region);
             if (snapshot != null && !snapshot.isRecycled()) {
+                bitmapPaint.setAlpha(oldAlpha);
                 canvas.drawBitmap(snapshot, srcRect, dstRect, bitmapPaint);
             } else {
+                oldPaint.setAlpha(oldAlpha);
                 canvas.drawRect(dstRect, oldPaint);
             }
             canvas.restoreToCount(save);
