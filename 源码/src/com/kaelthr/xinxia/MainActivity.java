@@ -138,6 +138,8 @@ public class MainActivity extends Activity {
     private int currentTab = 0;
     private static String pendingSettingsSubpage;
     private SharedPreferences prefs;
+    private final List<Dialog> glassDialogs = new ArrayList<>();
+    private int glassDialogDepth = 0;
     private final List<NotificationStore.AppEntry> appEntries = new ArrayList<>();
     private String selectedPkg = null;
     private long lastSeen;
@@ -1837,18 +1839,49 @@ public class MainActivity extends Activity {
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    if (mode.equals(ThemePrefs.mode(MainActivity.this))) {
+                        if (holder[0] != null) {
+                            holder[0].dismiss();
+                        }
+                        return;
+                    }
                     ThemePrefs.saveMode(MainActivity.this, mode);
-                if (holder[0] != null) {
-                    holder[0].dismiss();
-                }
-                pendingSettingsSubpage = "appearance";
-                ThemePrefs.apply(MainActivity.this);
-                recreate();
+                    pendingSettingsSubpage = "appearance";
+                    View contentRoot = findViewById(android.R.id.content);
+                    if (contentRoot != null) {
+                        contentRoot.setAlpha(0f);
+                    }
+                    dismissGlassDialogs();
+                    final View hook = contentRoot != null ? contentRoot : getWindow().getDecorView();
+                    hook.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            ThemePrefs.apply(MainActivity.this);
+                            if (Build.VERSION.SDK_INT < 31) {
+                                recreate();
+                            }
+                        }
+                    }, 140);
                 }
             });
             list.addView(row);
         }
         holder[0] = showGlassDialog("主题", list, null, null, false, null);
+    }
+
+    private void dismissGlassDialogs() {
+        for (Dialog d : new ArrayList<>(glassDialogs)) {
+            try {
+                d.dismiss();
+            } catch (Exception ignored) {
+            }
+        }
+        glassDialogs.clear();
+        glassDialogDepth = 0;
+        View contentRoot = findViewById(android.R.id.content);
+        if (contentRoot != null && Build.VERSION.SDK_INT >= 31) {
+            contentRoot.setRenderEffect(null);
+        }
     }
 
     private void updateTabStyles() {
@@ -1903,6 +1936,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         Log.d(TAG, "onDestroy");
         dismissAiLoading();
+        dismissGlassDialogs();
         if (store != null) {
             store.close();
         }
@@ -4402,11 +4436,15 @@ public class MainActivity extends Activity {
         dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(android.content.DialogInterface d) {
-                if (Build.VERSION.SDK_INT >= 31) {
+                glassDialogs.remove(dialog);
+                glassDialogDepth = Math.max(0, glassDialogDepth - 1);
+                if (glassDialogDepth == 0 && Build.VERSION.SDK_INT >= 31) {
                     contentRoot.setRenderEffect(null);
                 }
             }
         });
+        glassDialogDepth++;
+        glassDialogs.add(dialog);
         dialog.show();
         Window w = dialog.getWindow();
         if (w != null) {
