@@ -20,11 +20,11 @@ import android.view.animation.AccelerateDecelerateInterpolator;
  */
 public class ThemeWaveView extends View {
     public static final long DURATION = 1500L;
-    private static final int MESH = 8;
+    private static final int MESH = 4;
     private static final float GRADIENT_BAND = 0.90f;
 
     private final Bitmap snapshot;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint paint = new Paint();
     private final float[] verts = new float[(MESH + 1) * (MESH + 1) * 2];
     private final int[] colors = new int[(MESH + 1) * (MESH + 1)];
     private ValueAnimator animator;
