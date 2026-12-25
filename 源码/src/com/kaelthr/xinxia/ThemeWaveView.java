@@ -113,7 +113,7 @@ public class ThemeWaveView extends View {
             float ny = y / (float) MESH;
             for (int x = 0; x < n; x++) {
                 float nx = x / (float) MESH;
-                float t = (nx + ny) * 0.5f;
+                float t = (nx * width + ny * height) / (width + height);
                 float alpha = (t - s0) / GRADIENT_BAND;
                 if (alpha < 0f) {
                     alpha = 0f;
