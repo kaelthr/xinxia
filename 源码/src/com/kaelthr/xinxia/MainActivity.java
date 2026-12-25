@@ -1254,7 +1254,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView footer = new TextView(this);
-        footer.setText("信匣是本地通知归档工具，不是微信/QQ 官方客户端。");
+        footer.setText("信匣是本地通知归档工具，不是微信/QQ 官方客户端");
         footer.setTextSize(11f);
         footer.setTextColor(getColor(R.color.muted));
         footer.setPadding(0, dp(16), 0, dp(4));
@@ -1408,7 +1408,7 @@ public class MainActivity extends Activity {
         introTitle.setPadding(0, dp(16), 0, dp(6));
         box.addView(introTitle);
         TextView intro = new TextView(this);
-        intro.setText("信匣是一款本地优先的 Android 通知归档工具，用于将系统通知整理为可检索、可回顾、可管理的本地记录。应用支持分页归档、中文搜索、会话合并、回收站和按需使用的 AI 辅助功能；通知记录默认只保存在当前设备。");
+        intro.setText("信匣是一款本地优先的 Android 通知归档工具，用于将系统通知整理为可检索、可回顾、可管理的本地记录；应用支持分页归档、中文搜索、会话合并、回收站和按需使用的 AI 辅助功能，通知记录默认只保存在当前设备");
         intro.setTextSize(13f);
         intro.setTextColor(getColor(R.color.snippet));
         intro.setLineSpacing(dp(4), 1f);
