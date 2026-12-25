@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
     private TextView labelSaved;
     private TextView labelSettings;
     private int currentTab = 0;
+    private static String pendingSettingsSubpage;
     private SharedPreferences prefs;
     private final List<NotificationStore.AppEntry> appEntries = new ArrayList<>();
     private String selectedPkg = null;
@@ -640,6 +641,14 @@ public class MainActivity extends Activity {
         store.recomputeActionNeeded();
         applyPinRules();
         selectTab(0);
+        if (pendingSettingsSubpage != null) {
+            String page = pendingSettingsSubpage;
+            pendingSettingsSubpage = null;
+            selectTab(2);
+            if ("appearance".equals(page)) {
+                showAppearanceSettingsPage();
+            }
+        }
     }
 
     private void selectTab(int tab) {
@@ -1683,9 +1692,6 @@ public class MainActivity extends Activity {
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (holder[0] != null) {
-                    holder[0].dismiss();
-                }
                 action.run();
             }
         });
@@ -1832,11 +1838,12 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     ThemePrefs.saveMode(MainActivity.this, mode);
-                    if (holder[0] != null) {
-                        holder[0].dismiss();
-                    }
-                    ThemePrefs.apply(MainActivity.this);
-                    recreate();
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                pendingSettingsSubpage = "appearance";
+                ThemePrefs.apply(MainActivity.this);
+                recreate();
                 }
             });
             list.addView(row);
